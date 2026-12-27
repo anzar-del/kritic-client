@@ -3,6 +3,7 @@ package gg.kritic.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import gg.kritic.client.config.KriticConfig;
 import gg.kritic.client.gui.KriticClickGuiScreen;
+import gg.kritic.client.gui.KriticPauseScreen;
 import gg.kritic.client.hud.KriticHudOverlay;
 import gg.kritic.client.module.KriticModule;
 import gg.kritic.client.module.ModuleRegistry;
@@ -13,6 +14,7 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -69,6 +71,12 @@ public class KriticClient implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.player == null || client.level == null) {
+                return;
+            }
+
+            // Custom Kritic Pause Menu (no Store button)
+            if (config.customPauseMenu && client.gui.screen() instanceof PauseScreen pauseScreen) {
+                client.gui.setScreen(new KriticPauseScreen(config, registry, hudOverlay, pauseScreen));
                 return;
             }
 

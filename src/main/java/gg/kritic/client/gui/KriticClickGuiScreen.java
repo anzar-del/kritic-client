@@ -15,10 +15,13 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Kritic Mod Menu / ClickGUI inspired by classic Badlion/Lunar card-grid menus.
+ * Kritic Mod Menu / ClickGUI featuring frosted glass blur, configurable blur-to-transparent
+ * opacity, independent GUI scale, Lunar-style draggable sliders & sliding pill toggles,
+ * and unique custom icons for every module.
  * Updated for Minecraft 26.2 (GuiGraphicsExtractor, extractRenderState, MouseButtonEvent).
  */
 public class KriticClickGuiScreen extends Screen {
@@ -29,17 +32,18 @@ public class KriticClickGuiScreen extends Screen {
         SETTINGS
     }
 
-    private static final int BACKDROP = 0xAA06080B;
-    private static final int PANEL_BG = 0xF50E1116;
-    private static final int CARD_BG = 0xFF151920;
-    private static final int CARD_HOVER = 0xFF1B212A;
-    private static final int BORDER = 0x26FFFFFF;
     private static final int ACCENT = 0xFF4ADE80;
+    private static final int ACCENT_BRIGHT = 0xFF62E593;
+    private static final int SLIDER_THUMB = 0xFF60A5FA;
+    private static final int PILL_ON_BG = 0xFF22C55E;
+    private static final int PILL_OFF_BG = 0xFFE11D48;
+    private static final int BORDER_GLASS = 0x38FFFFFF;
+    private static final int BORDER_SUBTLE = 0x26FFFFFF;
     private static final int ENABLED_BG = 0xFF1D5E37;
     private static final int ENABLED_BORDER = 0xFF4ADE80;
-    private static final int DISABLED_BG = 0xFF232830;
+    private static final int DISABLED_BG = 0xAA232830;
     private static final int TEXT = 0xFFF2F4F7;
-    private static final int MUTED = 0xFF8B96A5;
+    private static final int MUTED = 0xFFB0BAC9;
 
     private final KriticConfig config;
     private final ModuleRegistry registry;
@@ -50,6 +54,12 @@ public class KriticClickGuiScreen extends Screen {
     private boolean favoritesOnly = false;
     private KriticModule editingModule = null;
     private double scrollOffset = 0;
+
+    // Draggable slider state
+    private String activeSliderKey = null; // "gui-opacity", "gui-scale", or "mod:<settingKey>"
+    private int activeSliderTrackX = 0;
+    private int activeSliderTrackW = 100;
+    private KriticModule.Setting activeModSetting = null;
 
     private EditBox searchBox;
     private EditBox wpNameBox;
@@ -100,13 +110,55 @@ public class KriticClickGuiScreen extends Screen {
         addRenderableWidget(wpZBox);
 
         syncWidgetVisibility();
+        syncScaledWidgetBounds();
     }
 
     private void computeWindowBounds() {
-        winW = Math.min(this.width - 36, 590);
-        winH = Math.min(this.height - 36, 355);
+        winW = Math.min(this.width - 36, 596);
+        winH = Math.min(this.height - 36, 360);
         winX = (this.width - winW) / 2;
         winY = (this.height - winH) / 2;
+    }
+
+    private float guiScale() {
+        return Math.max(0.70f, Math.min(1.35f, config.guiScale));
+    }
+
+    private double toGuiX(double rawX) {
+        float cx = this.width / 2f;
+        return cx + (rawX - cx) / guiScale();
+    }
+
+    private double toGuiY(double rawY) {
+        float cy = this.height / 2f;
+        return cy + (rawY - cy) / guiScale();
+    }
+
+    private int toScreenX(int guiX) {
+        float cx = this.width / 2f;
+        return Math.round(cx + (guiX - cx) * guiScale());
+    }
+
+    private int toScreenY(int guiY) {
+        float cy = this.height / 2f;
+        return Math.round(cy + (guiY - cy) * guiScale());
+    }
+
+    private void syncScaledWidgetBounds() {
+        if (searchBox == null || wpNameBox == null) return;
+        float s = guiScale();
+
+        placeWidget(searchBox, winX + winW - 180, winY + 46, 128, 18, s);
+        placeWidget(wpNameBox, winX + 14, winY + 72, 130, 18, s);
+        placeWidget(wpXBox, winX + 150, winY + 72, 54, 18, s);
+        placeWidget(wpYBox, winX + 210, winY + 72, 46, 18, s);
+        placeWidget(wpZBox, winX + 262, winY + 72, 54, 18, s);
+    }
+
+    private void placeWidget(EditBox box, int gx, int gy, int gw, int gh, float s) {
+        box.setX(toScreenX(gx));
+        box.setY(toScreenY(gy));
+        box.setWidth(Math.max(24, Math.round(gw * s)));
     }
 
     private void syncWidgetVisibility() {
@@ -125,13 +177,58 @@ public class KriticClickGuiScreen extends Screen {
         wpZBox.active = showWp;
     }
 
+    private int glassAlpha(float mult) {
+        float a = Math.max(0.10f, Math.min(0.98f, config.guiOpacity * mult));
+        return Math.round(a * 255f) << 24;
+    }
+
+    private int panelBg() {
+        return glassAlpha(0.94f) | 0x0011161F;
+    }
+
+    private int cardBg() {
+        return glassAlpha(0.76f) | 0x0018202C;
+    }
+
+    private int cardHoverBg() {
+        return glassAlpha(0.90f) | 0x00222C3B;
+    }
+
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+        // Blurred backdrop is invoked once at the top of extractRenderState to prevent 26.2 duplicate blur error.
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor g, int rawMouseX, int rawMouseY, float partialTick) {
         computeWindowBounds();
         syncWidgetVisibility();
+        syncScaledWidgetBounds();
 
-        g.fill(0, 0, this.width, this.height, BACKDROP);
-        drawBox(g, winX, winY, winW, winH, PANEL_BG, BORDER);
+        // 1) Optional frosted glass background blur (called strictly once per frame)
+        if (config.guiBlur) {
+            this.extractBlurredBackground(g);
+        }
+
+        // Subtle dark tint scaled smoothly by guiOpacity (blur -> transparent)
+        int tintAlpha = Math.max(0x18, Math.min(0xA8, Math.round(config.guiOpacity * 145f)));
+        g.fill(0, 0, this.width, this.height, (tintAlpha << 24) | 0x0007090D);
+
+        double mouseX = toGuiX(rawMouseX);
+        double mouseY = toGuiY(rawMouseY);
+
+        float cx = this.width / 2f;
+        float cy = this.height / 2f;
+        float scale = guiScale();
+
+        g.pose().pushMatrix();
+        g.pose().translate(cx, cy);
+        g.pose().scale(scale, scale);
+        g.pose().translate(-cx, -cy);
+
+        // Frosted glass panel frame with soft top emerald highlight bar
+        drawBox(g, winX, winY, winW, winH, panelBg(), BORDER_GLASS);
+        g.fill(winX + 12, winY + 1, winX + winW - 12, winY + 2, 0x554ADE80);
 
         renderTopTabs(g, mouseX, mouseY);
 
@@ -150,10 +247,13 @@ public class KriticClickGuiScreen extends Screen {
             renderSettingsTab(g, mouseX, mouseY);
         }
 
-        super.extractRenderState(g, mouseX, mouseY, partialTick);
+        g.pose().popMatrix();
+
+        // Render EditBox widgets in screen coords (aligned with scaled slots)
+        super.extractRenderState(g, rawMouseX, rawMouseY, partialTick);
     }
 
-    private void renderTopTabs(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+    private void renderTopTabs(GuiGraphicsExtractor g, double mouseX, double mouseY) {
         int barY = winY + 10;
         int x = winX + 12;
 
@@ -164,8 +264,8 @@ public class KriticClickGuiScreen extends Screen {
             boolean isActive = activeTab == tabs[i];
             int tw = font.width(labels[i]) + (i == 0 ? 22 : 16);
             boolean hover = hit(mouseX, mouseY, x, barY, tw, 24);
-            int bg = isActive ? ACCENT : (hover ? CARD_HOVER : CARD_BG);
-            int border = isActive ? ACCENT : BORDER;
+            int bg = isActive ? ACCENT : (hover ? cardHoverBg() : cardBg());
+            int border = isActive ? ACCENT : BORDER_GLASS;
             int fg = isActive ? 0xFF07120A : TEXT;
             drawBox(g, x, barY, tw, 24, bg, border);
             g.text(font, labels[i], x + (tw - font.width(labels[i])) / 2, barY + 8, fg, false);
@@ -175,21 +275,21 @@ public class KriticClickGuiScreen extends Screen {
         // Quick Edit HUD button in top bar
         int editW = font.width("Edit HUD") + 16;
         boolean editHover = hit(mouseX, mouseY, x, barY, editW, 24);
-        drawBox(g, x, barY, editW, 24, editHover ? 0xFF62E593 : 0xFF1D5E37, ENABLED_BORDER);
+        drawBox(g, x, barY, editW, 24, editHover ? ACCENT_BRIGHT : 0xCC1D5E37, ENABLED_BORDER);
         g.text(font, "Edit HUD", x + 8, barY + 8, editHover ? 0xFF07120A : TEXT, false);
 
         int closeX = winX + winW - 34;
         boolean closeHover = hit(mouseX, mouseY, closeX, barY, 22, 24);
-        drawBox(g, closeX, barY, 22, 24, closeHover ? 0xFF7F1D1D : CARD_BG, BORDER);
+        drawBox(g, closeX, barY, 22, 24, closeHover ? 0xCC7F1D1D : cardBg(), BORDER_GLASS);
         g.text(font, "×", closeX + 8, barY + 8, TEXT, false);
 
-        String countText = registry.all().stream().filter(m -> m.enabled).count() + " active";
+        String countText = registry.all().stream().filter(m -> m.enabled).count() + "/" + registry.all().size() + " active";
         g.text(font, countText, closeX - font.width(countText) - 10, barY + 8, MUTED, false);
 
-        g.fill(winX + 12, winY + 39, winX + winW - 12, winY + 40, BORDER);
+        g.fill(winX + 12, winY + 39, winX + winW - 12, winY + 40, BORDER_SUBTLE);
     }
 
-    private void renderFilterRow(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+    private void renderFilterRow(GuiGraphicsExtractor g, double mouseX, double mouseY) {
         int ry = winY + 46;
         int x = winX + 12;
 
@@ -200,8 +300,8 @@ public class KriticClickGuiScreen extends Screen {
             boolean active = filterCategory == cats[i];
             int tw = font.width(names[i]) + 14;
             boolean hover = hit(mouseX, mouseY, x, ry, tw, 18);
-            int bg = active ? 0xFF1F2D24 : (hover ? CARD_HOVER : CARD_BG);
-            int border = active ? ACCENT : BORDER;
+            int bg = active ? 0xCC1F3527 : (hover ? cardHoverBg() : cardBg());
+            int border = active ? ACCENT : BORDER_SUBTLE;
             int fg = active ? ACCENT : MUTED;
             drawBox(g, x, ry, tw, 18, bg, border);
             g.text(font, names[i], x + 7, ry + 5, fg, false);
@@ -210,11 +310,11 @@ public class KriticClickGuiScreen extends Screen {
 
         int favX = winX + winW - 44;
         boolean favHover = hit(mouseX, mouseY, favX, ry, 30, 18);
-        drawBox(g, favX, ry, 30, 18, favoritesOnly ? 0xFF1F2D24 : (favHover ? CARD_HOVER : CARD_BG), favoritesOnly ? ACCENT : BORDER);
+        drawBox(g, favX, ry, 30, 18, favoritesOnly ? 0xCC1F3527 : (favHover ? cardHoverBg() : cardBg()), favoritesOnly ? ACCENT : BORDER_SUBTLE);
         g.text(font, favoritesOnly ? "★" : "☆", favX + 11, ry + 5, favoritesOnly ? ACCENT : MUTED, false);
     }
 
-    private void renderModuleGrid(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+    private void renderModuleGrid(GuiGraphicsExtractor g, double mouseX, double mouseY) {
         String query = searchBox != null ? searchBox.getValue() : "";
         List<KriticModule> items = registry.filter(filterCategory, query, favoritesOnly);
 
@@ -234,6 +334,7 @@ public class KriticClickGuiScreen extends Screen {
         double maxScroll = Math.max(0, contentH - viewH);
         scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset));
 
+        // enableScissor transforms using the active Matrix3x2fStack pose in Minecraft 26.2
         g.enableScissor(gridLeft, gridTop, gridLeft + gridWidth, gridBottom);
 
         if (items.isEmpty()) {
@@ -250,7 +351,13 @@ public class KriticClickGuiScreen extends Screen {
                 if (cy + cardH < gridTop || cy > gridBottom) continue;
 
                 boolean cardHover = hit(mouseX, mouseY, cx, cy, cardW, cardH) && hit(mouseX, mouseY, gridLeft, gridTop, gridWidth, viewH);
-                drawBox(g, cx, cy, cardW, cardH, cardHover ? CARD_HOVER : CARD_BG, mod.enabled ? 0x444ADE80 : BORDER);
+                int bg = cardHover ? cardHoverBg() : cardBg();
+                int border = mod.enabled ? 0x774ADE80 : BORDER_SUBTLE;
+                drawBox(g, cx, cy, cardW, cardH, bg, border);
+
+                if (mod.enabled) {
+                    g.fill(cx + 8, cy + 1, cx + cardW - 8, cy + 2, 0x994ADE80);
+                }
 
                 if (mod.isNew) {
                     g.fill(cx + 5, cy + 4, cx + 24, cy + 12, ACCENT);
@@ -259,25 +366,26 @@ public class KriticClickGuiScreen extends Screen {
 
                 int starX = cx + cardW - 15;
                 int starY = cy + 4;
-                g.text(font, mod.favorite ? "★" : "☆", starX, starY, mod.favorite ? ACCENT : 0xFF5A6573, false);
+                g.text(font, mod.favorite ? "★" : "☆", starX, starY, mod.favorite ? ACCENT : 0xFF6B7685, false);
 
                 int titleY = mod.isNew ? cy + 15 : cy + 7;
                 String title = font.plainSubstrByWidth(mod.name, cardW - 22);
                 g.text(font, title, cx + 7, titleY, TEXT, false);
 
-                drawModuleIcon(g, mod, cx + cardW / 2, cy + 41);
+                // Unique custom pixel-art icon per module!
+                KriticModuleIcons.drawIcon(g, mod, cx + cardW / 2, cy + 41);
 
                 int btnY = cy + cardH - 22;
                 int gearW = 18;
                 boolean gearHover = hit(mouseX, mouseY, cx + 6, btnY, gearW, 16) && hit(mouseX, mouseY, gridLeft, gridTop, gridWidth, viewH);
-                drawBox(g, cx + 6, btnY, gearW, 16, gearHover ? 0xFF2D3542 : 0xFF1F242C, BORDER);
+                drawBox(g, cx + 6, btnY, gearW, 16, gearHover ? 0xCC334155 : 0xAA1F2937, BORDER_SUBTLE);
                 g.text(font, "⚙", cx + 11, btnY + 4, TEXT, false);
 
                 int togX = cx + 27;
                 int togW = cardW - 33;
                 boolean togHover = hit(mouseX, mouseY, togX, btnY, togW, 16) && hit(mouseX, mouseY, gridLeft, gridTop, gridWidth, viewH);
-                int togBg = mod.enabled ? (togHover ? 0xFF267848 : ENABLED_BG) : (togHover ? 0xFF2E3540 : DISABLED_BG);
-                int togBorder = mod.enabled ? ENABLED_BORDER : BORDER;
+                int togBg = mod.enabled ? (togHover ? 0xDD267848 : 0xCC1D5E37) : (togHover ? 0xCC334155 : 0xAA1F2630);
+                int togBorder = mod.enabled ? ENABLED_BORDER : BORDER_SUBTLE;
                 drawBox(g, togX, btnY, togW, 16, togBg, togBorder);
                 String stateTxt = mod.enabled ? "Enabled" : "Disabled";
                 g.text(font, stateTxt, togX + (togW - font.width(stateTxt)) / 2, btnY + 4, mod.enabled ? TEXT : MUTED, false);
@@ -295,65 +403,144 @@ public class KriticClickGuiScreen extends Screen {
         }
     }
 
-    private void renderModuleSettingsView(GuiGraphicsExtractor g, int mouseX, int mouseY) {
-        int sx = winX + 16;
+    /**
+     * Lunar-inspired module configuration panel:
+     *  - Top bar with Back arrow, module name, and sliding pill toggle for module state.
+     *  - Integer settings rendered as sleek draggable horizontal sliders with numeric readout.
+     *  - Boolean settings rendered in a clean 2-column grid of sliding ON/OFF pill switches.
+     */
+    private void renderModuleSettingsView(GuiGraphicsExtractor g, double mouseX, double mouseY) {
+        int sx = winX + 18;
+        int right = winX + winW - 18;
+        int innerW = right - sx;
         int sy = winY + 50;
 
-        boolean backHover = hit(mouseX, mouseY, sx, sy, 58, 20);
-        drawBox(g, sx, sy, 58, 20, backHover ? CARD_HOVER : CARD_BG, BORDER);
-        g.text(font, "← Back", sx + 10, sy + 6, TEXT, false);
+        boolean backHover = hit(mouseX, mouseY, sx, sy, 22, 20);
+        drawBox(g, sx, sy, 22, 20, backHover ? cardHoverBg() : cardBg(), BORDER_GLASS);
+        g.text(font, "←", sx + 8, sy + 6, TEXT, false);
 
-        g.text(font, editingModule.name, sx + 70, sy + 6, TEXT, false);
-        String tag = editingModule.category.label + (editingModule.isNative ? " · Built-in" : " · Companion Mod Profile");
-        g.text(font, tag, winX + winW - font.width(tag) - 16, sy + 6, ACCENT, false);
+        KriticModuleIcons.drawIcon(g, editingModule, sx + 40, sy + 10);
+        g.text(font, editingModule.name.toUpperCase(), sx + 58, sy + 6, TEXT, false);
 
-        g.text(font, font.plainSubstrByWidth(editingModule.description, winW - 36), sx, sy + 28, MUTED, false);
+        // Sliding pill toggle for module enabled state on header right
+        drawPillSwitch(g, right - 38, sy + 2, editingModule.enabled);
+        String stateLbl = editingModule.enabled ? "ENABLED" : "DISABLED";
+        g.text(font, stateLbl, right - 44 - font.width(stateLbl), sy + 6, editingModule.enabled ? ACCENT : MUTED, false);
 
-        int ry = sy + 50;
-        drawBox(g, sx, ry, winW - 32, 26, CARD_BG, BORDER);
-        g.text(font, "Module State", sx + 10, ry + 9, TEXT, false);
-        String state = editingModule.enabled ? "Enabled" : "Disabled";
-        int bw = 72;
-        int bx = winX + winW - 16 - bw - 8;
-        drawBox(g, bx, ry + 4, bw, 18, editingModule.enabled ? ENABLED_BG : DISABLED_BG, editingModule.enabled ? ENABLED_BORDER : BORDER);
-        g.text(font, state, bx + (bw - font.width(state)) / 2, ry + 9, TEXT, false);
-        ry += 34;
+        g.fill(sx, sy + 26, right, sy + 27, BORDER_SUBTLE);
+        g.text(font, font.plainSubstrByWidth(editingModule.description, innerW - 8), sx, sy + 32, MUTED, false);
 
         List<KriticModule.Setting> settings = editingModule.settingList();
         if (settings.isEmpty()) {
-            g.text(font, "No extra settings for this module.", sx, ry + 8, MUTED, false);
+            String note = editingModule.isNative
+                    ? "This built-in module has no extra options — toggle it ON/OFF above."
+                    : "Companion mod profile — install the paired Fabric mod for extra engine controls.";
+            g.text(font, note, sx, sy + 64, MUTED, false);
             return;
         }
 
+        // Partition settings by type: Sliders first (like Lunar), then 2-column Boolean pill toggles, then Strings
+        List<KriticModule.Setting> intSettings = new ArrayList<>();
+        List<KriticModule.Setting> boolSettings = new ArrayList<>();
+        List<KriticModule.Setting> strSettings = new ArrayList<>();
         for (KriticModule.Setting s : settings) {
-            if (ry > winY + winH - 36) break;
-            drawBox(g, sx, ry, winW - 32, 26, CARD_BG, BORDER);
-            g.text(font, s.label, sx + 10, ry + 9, TEXT, false);
+            if (s.type == KriticModule.SettingType.INT) intSettings.add(s);
+            else if (s.type == KriticModule.SettingType.BOOLEAN) boolSettings.add(s);
+            else strSettings.add(s);
+        }
 
-            int ctrlRight = winX + winW - 24;
-            if (s.type == KriticModule.SettingType.BOOLEAN) {
-                boolean val = s.asBool();
-                String txt = val ? "ON" : "OFF";
-                drawBox(g, ctrlRight - 46, ry + 4, 46, 18, val ? ENABLED_BG : DISABLED_BG, val ? ENABLED_BORDER : BORDER);
-                g.text(font, txt, ctrlRight - 23 - font.width(txt) / 2, ry + 9, TEXT, false);
-            } else if (s.type == KriticModule.SettingType.INT) {
-                int val = s.asInt();
-                drawBox(g, ctrlRight - 82, ry + 4, 20, 18, DISABLED_BG, BORDER);
-                g.text(font, "-", ctrlRight - 75, ry + 9, TEXT, false);
-                String num = String.valueOf(val);
-                g.text(font, num, ctrlRight - 42 - font.width(num) / 2, ry + 9, ACCENT, false);
-                drawBox(g, ctrlRight - 20, ry + 4, 20, 18, DISABLED_BG, BORDER);
-                g.text(font, "+", ctrlRight - 13, ry + 9, TEXT, false);
-            } else {
-                String txt = s.asString();
-                drawBox(g, ctrlRight - 96, ry + 4, 96, 18, 0xFF0B0D10, BORDER);
-                g.text(font, font.plainSubstrByWidth(txt, 86), ctrlRight - 91, ry + 9, ACCENT, false);
-            }
-            ry += 32;
+        int ry = sy + 52;
+
+        // 1) Horizontal draggable sliders
+        for (KriticModule.Setting s : intSettings) {
+            if (ry > winY + winH - 36) break;
+            g.text(font, s.label, sx, ry + 4, TEXT, false);
+
+            int val = s.asInt();
+            String numStr = String.valueOf(val);
+            int numX = sx + 148;
+            g.text(font, numStr, numX - font.width(numStr), ry + 4, ACCENT, false);
+
+            int trackX = sx + 162;
+            int trackW = right - trackX - 6;
+            float pct = s.max == s.min ? 0f : Math.max(0f, Math.min(1f, (val - s.min) / (float) (s.max - s.min)));
+            drawSlider(g, trackX, ry + 7, trackW, pct, SLIDER_THUMB);
+
+            ry += 28;
+        }
+
+        if (!intSettings.isEmpty() && (!boolSettings.isEmpty() || !strSettings.isEmpty())) {
+            ry += 6;
+        }
+
+        // 2) Two-column sliding pill toggles (exact Lunar Client feel)
+        int colW = (innerW - 20) / 2;
+        for (int i = 0; i < boolSettings.size(); i++) {
+            KriticModule.Setting s = boolSettings.get(i);
+            int col = i % 2;
+            int row = i / 2;
+            int bx = sx + col * (colW + 20);
+            int by = ry + row * 24;
+            if (by > winY + winH - 30) break;
+
+            drawPillSwitch(g, bx, by, s.asBool());
+            g.text(font, font.plainSubstrByWidth(s.label, colW - 44), bx + 44, by + 4, TEXT, false);
+        }
+        int boolRows = (int) Math.ceil(boolSettings.size() / 2.0);
+        ry += boolRows * 24 + (boolRows > 0 ? 8 : 0);
+
+        // 3) String presets
+        for (KriticModule.Setting s : strSettings) {
+            if (ry > winY + winH - 32) break;
+            drawBox(g, sx, ry, innerW, 24, cardBg(), BORDER_SUBTLE);
+            g.text(font, s.label, sx + 10, ry + 8, TEXT, false);
+            String txt = s.asString();
+            drawBox(g, right - 104, ry + 3, 96, 18, 0xCC0B0D10, BORDER_GLASS);
+            g.text(font, font.plainSubstrByWidth(txt, 86), right - 98, ry + 8, ACCENT, false);
+            ry += 30;
         }
     }
 
-    private void renderWaypointsTab(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+    private void drawPillSwitch(GuiGraphicsExtractor g, int x, int y, boolean on) {
+        int w = 36;
+        int h = 15;
+        int bg = on ? PILL_ON_BG : PILL_OFF_BG;
+        int trackDark = 0xAA3A424E;
+        // Outer rounded pill background
+        g.fill(x + 1, y, x + w - 1, y + h, bg);
+        g.fill(x, y + 1, x + w, y + h - 1, bg);
+        // Subtle darker track recess
+        if (on) {
+            g.fill(x + 2, y + 2, x + 13, y + h - 2, trackDark);
+        } else {
+            g.fill(x + w - 13, y + 2, x + w - 2, y + h - 2, trackDark);
+        }
+        // Label
+        String txt = on ? "ON" : "OFF";
+        int tx = on ? x + 15 : x + 4;
+        g.text(font, txt, tx, y + 4, 0xFFFFFFFF, false);
+        // Sliding crisp thumb notch
+        int knobX = on ? x + 3 : x + w - 12;
+        g.fill(knobX, y + 2, knobX + 9, y + h - 2, 0xBBE5E7EB);
+        g.fill(knobX + 1, y + 3, knobX + 8, y + h - 3, 0xFFF8FAFC);
+    }
+
+    private void drawSlider(GuiGraphicsExtractor g, int trackX, int trackY, int trackW, float pct, int thumbColor) {
+        int clamped = Math.max(0, Math.min(trackW, Math.round(trackW * pct)));
+        // Dark slim track
+        g.fill(trackX, trackY, trackX + trackW, trackY + 3, 0xBB10141A);
+        // Filled progress segment
+        if (clamped > 0) {
+            g.fill(trackX, trackY, trackX + clamped, trackY + 3, thumbColor);
+        }
+        // Crisp rounded knob centered on progress
+        int kx = trackX + clamped;
+        g.fill(kx - 4, trackY - 3, kx + 4, trackY + 6, thumbColor);
+        g.fill(kx - 3, trackY - 4, kx + 3, trackY + 7, thumbColor);
+        g.fill(kx - 2, trackY - 2, kx + 2, trackY + 5, 0xFFDCEAFE);
+    }
+
+    private void renderWaypointsTab(GuiGraphicsExtractor g, double mouseX, double mouseY) {
         int sx = winX + 14;
         g.text(font, "Add Global Waypoint (visible from anywhere, even 10k+ blocks)", sx, winY + 52, TEXT, false);
 
@@ -361,20 +548,20 @@ public class KriticClickGuiScreen extends Screen {
         for (String hex : WP_COLORS) {
             int argb = 0xFF000000 | KriticConfig.parseHexRgb(hex, 0x4ADE80);
             boolean sel = hex.equalsIgnoreCase(wpColorHex);
-            drawBox(g, cx, winY + 72, 16, 18, argb, sel ? 0xFFFFFFFF : BORDER);
+            drawBox(g, cx, winY + 72, 16, 18, argb, sel ? 0xFFFFFFFF : BORDER_SUBTLE);
             cx += 19;
         }
 
         int saveX = winX + winW - 118;
         boolean saveHover = hit(mouseX, mouseY, saveX, winY + 71, 104, 20);
-        drawBox(g, saveX, winY + 71, 104, 20, saveHover ? 0xFF62E593 : ACCENT, ACCENT);
+        drawBox(g, saveX, winY + 71, 104, 20, saveHover ? ACCENT_BRIGHT : ACCENT, ACCENT);
         String saveTxt = "Add Waypoint";
         g.text(font, saveTxt, saveX + (104 - font.width(saveTxt)) / 2, winY + 77, 0xFF07120A, false);
 
         int listTop = winY + 102;
         int listBottom = winY + winH - 14;
         int rowH = 26;
-        g.fill(sx, listTop - 4, winX + winW - 14, listTop - 3, BORDER);
+        g.fill(sx, listTop - 4, winX + winW - 14, listTop - 3, BORDER_SUBTLE);
 
         if (config.waypoints.isEmpty()) {
             String msg = "No waypoints saved yet. Add one above or press B in-game.";
@@ -389,7 +576,7 @@ public class KriticClickGuiScreen extends Screen {
         int ry = listTop;
         for (int i = 0; i < config.waypoints.size() && ry + rowH <= listBottom; i++) {
             KriticConfig.Waypoint wp = config.waypoints.get(i);
-            drawBox(g, sx, ry, winW - 28, rowH - 2, CARD_BG, wp.enabled ? 0x554ADE80 : BORDER);
+            drawBox(g, sx, ry, winW - 28, rowH - 2, cardBg(), wp.enabled ? 0x554ADE80 : BORDER_SUBTLE);
 
             int dotCol = wp.argbColor();
             g.fill(sx + 8, ry + 8, sx + 16, ry + 16, dotCol);
@@ -402,11 +589,11 @@ public class KriticClickGuiScreen extends Screen {
             g.text(font, coords, sx + 220, ry + 8, MUTED, false);
 
             int delX = winX + winW - 58;
-            drawBox(g, delX, ry + 4, 38, 16, 0xFF3F1D21, 0x77F87171);
+            drawBox(g, delX, ry + 4, 38, 16, 0xCC3F1D21, 0x77F87171);
             g.text(font, "Del", delX + 11, ry + 8, 0xFFFCA5A5, false);
 
             int togX = delX - 54;
-            drawBox(g, togX, ry + 4, 48, 16, wp.enabled ? ENABLED_BG : DISABLED_BG, wp.enabled ? ENABLED_BORDER : BORDER);
+            drawBox(g, togX, ry + 4, 48, 16, wp.enabled ? ENABLED_BG : DISABLED_BG, wp.enabled ? ENABLED_BORDER : BORDER_SUBTLE);
             String tTxt = wp.enabled ? "Shown" : "Hidden";
             g.text(font, tTxt, togX + (48 - font.width(tTxt)) / 2, ry + 8, TEXT, false);
 
@@ -414,7 +601,7 @@ public class KriticClickGuiScreen extends Screen {
         }
     }
 
-    private void renderHudTab(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+    private void renderHudTab(GuiGraphicsExtractor g, double mouseX, double mouseY) {
         int sx = winX + 16;
         int sy = winY + 54;
         g.text(font, "HUD Quick Toggles", sx, sy, TEXT, false);
@@ -422,17 +609,17 @@ public class KriticClickGuiScreen extends Screen {
         int btnW = 138;
         int btnX = winX + winW - 16 - btnW;
         boolean editHover = hit(mouseX, mouseY, btnX, sy - 4, btnW, 18);
-        drawBox(g, btnX, sy - 4, btnW, 18, editHover ? 0xFF62E593 : ACCENT, ACCENT);
+        drawBox(g, btnX, sy - 4, btnW, 18, editHover ? ACCENT_BRIGHT : ACCENT, ACCENT);
         String editLbl = "Drag / Resize HUD";
         g.text(font, editLbl, btnX + (btnW - font.width(editLbl)) / 2, sy + 1, 0xFF07120A, false);
 
-        sy += 18;
+        sy += 20;
 
         String[] labels = {
                 "Master HUD Overlay",
                 "Global 3D Waypoints (10k+ blocks)",
                 "FPS, Ping, CPS, Keystrokes & Coords",
-                "Visual Armor Status (Item Icons)",
+                "Visual Armor Status (Spaced Cards)",
                 "Active Potion Effects",
                 "Top Direction Compass",
                 "Custom Crosshair Overlay"
@@ -448,100 +635,94 @@ public class KriticClickGuiScreen extends Screen {
         };
 
         for (int i = 0; i < labels.length; i++) {
-            drawBox(g, sx, sy, winW - 32, 26, CARD_BG, BORDER);
+            drawBox(g, sx, sy, winW - 32, 26, cardBg(), BORDER_SUBTLE);
             g.text(font, labels[i], sx + 10, sy + 9, TEXT, false);
-            int bx = winX + winW - 16 - 58;
-            boolean on = states[i];
-            drawBox(g, bx, sy + 4, 50, 18, on ? ENABLED_BG : DISABLED_BG, on ? ENABLED_BORDER : BORDER);
-            String txt = on ? "ON" : "OFF";
-            g.text(font, txt, bx + (50 - font.width(txt)) / 2, sy + 9, TEXT, false);
+            drawPillSwitch(g, winX + winW - 16 - 46, sy + 5, states[i]);
             sy += 32;
         }
     }
 
-    private void renderSettingsTab(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+    private void renderSettingsTab(GuiGraphicsExtractor g, double mouseX, double mouseY) {
         int sx = winX + 16;
-        int sy = winY + 54;
-        g.text(font, "Kritic Client Keybinds & Options", sx, sy, TEXT, false);
-        sy += 20;
+        int right = winX + winW - 16;
+        int innerW = right - sx;
+        int sy = winY + 50;
 
-        String[][] binds = {
-                {"Right Shift", "Open Mod Menu (ClickGUI)"},
-                {"B", "Quick-add Waypoint at current coords"},
-                {"N", "Toggle Waypoints visibility"},
-                {"M", "Open Waypoint Manager directly"},
-                {"I", "Toggle Sprint"},
-                {"G", "Toggle Fullbright"},
-                {"C", "Hold Precision Zoom"}
-        };
+        g.text(font, "Appearance & ClickGUI", sx, sy, ACCENT, false);
+        sy += 15;
 
-        for (String[] row : binds) {
-            drawBox(g, sx, sy, winW - 32, 22, CARD_BG, BORDER);
-            g.text(font, row[0], sx + 10, sy + 7, ACCENT, false);
-            g.text(font, row[1], sx + 120, sy + 7, TEXT, false);
-            sy += 25;
-        }
+        // Row 1: GUI Blur & Custom Pause Menu pill toggles side-by-side
+        int halfW = (innerW - 10) / 2;
+        drawBox(g, sx, sy, halfW, 26, cardBg(), BORDER_SUBTLE);
+        g.text(font, "GUI Background Blur", sx + 10, sy + 9, TEXT, false);
+        drawPillSwitch(g, sx + halfW - 44, sy + 5, config.guiBlur);
 
-        sy += 8;
-        drawBox(g, sx, sy, winW - 32, 26, CARD_BG, BORDER);
-        g.text(font, "Auto-Update (" + KriticAutoUpdater.getStatus() + ")", sx + 10, sy + 9, TEXT, false);
+        drawBox(g, sx + halfW + 10, sy, halfW, 26, cardBg(), BORDER_SUBTLE);
+        g.text(font, "Custom Pause Menu", sx + halfW + 20, sy + 9, TEXT, false);
+        drawPillSwitch(g, right - 44, sy + 5, config.customPauseMenu);
+        sy += 32;
 
-        int chkX = winX + winW - 16 - 122;
-        boolean chkHover = hit(mouseX, mouseY, chkX, sy + 4, 64, 18);
-        drawBox(g, chkX, sy + 4, 64, 18, chkHover ? CARD_HOVER : DISABLED_BG, BORDER);
-        String chkLbl = "Check";
-        g.text(font, chkLbl, chkX + (64 - font.width(chkLbl)) / 2, sy + 9, TEXT, false);
+        // Row 2: GUI Opacity slider (Blur -> Transparent)
+        drawBox(g, sx, sy, innerW, 26, cardBg(), BORDER_SUBTLE);
+        g.text(font, "GUI Opacity (Clear ↔ Frosted)", sx + 10, sy + 9, TEXT, false);
+        String opPct = Math.round(config.guiOpacity * 100f) + "%";
+        g.text(font, opPct, sx + 228 - font.width(opPct), sy + 9, ACCENT, false);
+        int opTrackX = sx + 240;
+        int opTrackW = right - opTrackX - 14;
+        float opNorm = (config.guiOpacity - 0.20f) / (0.96f - 0.20f);
+        drawSlider(g, opTrackX, sy + 11, opTrackW, opNorm, ACCENT);
+        sy += 32;
 
-        int auX = winX + winW - 16 - 54;
-        drawBox(g, auX, sy + 4, 46, 18, config.autoUpdate ? ENABLED_BG : DISABLED_BG, config.autoUpdate ? ENABLED_BORDER : BORDER);
-        String auLbl = config.autoUpdate ? "ON" : "OFF";
-        g.text(font, auLbl, auX + (46 - font.width(auLbl)) / 2, sy + 9, TEXT, false);
+        // Row 3: ClickGUI Scale slider
+        drawBox(g, sx, sy, innerW, 26, cardBg(), BORDER_SUBTLE);
+        g.text(font, "ClickGUI Scale", sx + 10, sy + 9, TEXT, false);
+        String scPct = Math.round(config.guiScale * 100f) + "%";
+        g.text(font, scPct, sx + 228 - font.width(scPct), sy + 9, ACCENT, false);
+        int scTrackX = sx + 240;
+        int scTrackW = right - scTrackX - 14;
+        float scNorm = (config.guiScale - 0.70f) / (1.35f - 0.70f);
+        drawSlider(g, scTrackX, sy + 11, scTrackW, scNorm, SLIDER_THUMB);
         sy += 34;
 
-        boolean rstHover = hit(mouseX, mouseY, sx, sy, 140, 24);
-        drawBox(g, sx, sy, 140, 24, rstHover ? 0xFF7F1D1D : CARD_BG, 0x77F87171);
-        g.text(font, "Reset Module Defaults", sx + 12, sy + 8, 0xFFFCA5A5, false);
-    }
+        // Keybinds in compact 2-column grid
+        g.text(font, "Keybinds", sx, sy, ACCENT, false);
+        sy += 13;
 
-    private void drawModuleIcon(GuiGraphicsExtractor g, KriticModule mod, int cx, int cy) {
-        int color = mod.enabled ? ACCENT : 0xFF6B7685;
-        switch (mod.category) {
-            case RENDERING -> {
-                g.fill(cx - 8, cy - 6, cx + 8, cy - 5, color);
-                g.fill(cx - 8, cy + 5, cx + 8, cy + 6, color);
-                g.fill(cx - 8, cy - 6, cx - 7, cy + 6, color);
-                g.fill(cx + 7, cy - 6, cx + 8, cy + 6, color);
-                g.fill(cx - 3, cy - 2, cx + 3, cy + 3, mod.enabled ? 0x664ADE80 : 0x339AA4B2);
-            }
-            case MEMORY -> {
-                g.fill(cx - 6, cy - 6, cx + 6, cy + 6, mod.enabled ? 0x334ADE80 : 0x229AA4B2);
-                g.fill(cx - 6, cy - 6, cx + 6, cy - 5, color);
-                g.fill(cx - 6, cy + 5, cx + 6, cy + 6, color);
-                g.fill(cx - 9, cy - 3, cx - 6, cy - 2, color);
-                g.fill(cx - 9, cy + 2, cx - 6, cy + 3, color);
-                g.fill(cx + 6, cy - 3, cx + 9, cy - 2, color);
-                g.fill(cx + 6, cy + 2, cx + 9, cy + 3, color);
-            }
-            case COMBAT -> {
-                g.fill(cx - 1, cy - 8, cx + 1, cy + 8, color);
-                g.fill(cx - 8, cy - 1, cx + 8, cy + 1, color);
-                g.fill(cx - 3, cy - 3, cx + 3, cy + 3, 0xFF0E1116);
-                g.fill(cx - 1, cy - 1, cx + 1, cy + 1, color);
-            }
-            case HUD -> {
-                if (mod.id.equals("waypoints")) {
-                    g.fill(cx - 1, cy - 7, cx + 1, cy + 7, color);
-                    g.fill(cx - 3, cy - 5, cx + 3, cy + 5, color);
-                    g.fill(cx - 5, cy - 3, cx + 5, cy + 3, color);
-                    g.fill(cx - 7, cy - 1, cx + 7, cy + 1, color);
-                } else {
-                    g.fill(cx - 9, cy - 6, cx + 9, cy + 6, mod.enabled ? 0x224ADE80 : 0x189AA4B2);
-                    g.fill(cx - 9, cy - 6, cx + 9, cy - 5, color);
-                    g.fill(cx - 6, cy - 2, cx - 1, cy, color);
-                    g.fill(cx - 6, cy + 2, cx + 4, cy + 4, color);
-                }
-            }
+        String[][] binds = {
+                {"R-Shift", "Open Mod Menu"},
+                {"B", "Quick Waypoint"},
+                {"N", "Toggle Waypoints"},
+                {"M", "Waypoint Manager"},
+                {"I", "Toggle Sprint"},
+                {"G", "Toggle Fullbright"},
+                {"C", "Precision Zoom"}
+        };
+        for (int i = 0; i < binds.length; i++) {
+            int col = i % 2;
+            int row = i / 2;
+            int bx = sx + col * (halfW + 10);
+            int by = sy + row * 21;
+            drawBox(g, bx, by, halfW, 18, cardBg(), BORDER_SUBTLE);
+            g.text(font, binds[i][0], bx + 8, by + 5, ACCENT, false);
+            g.text(font, binds[i][1], bx + 62, by + 5, TEXT, false);
         }
+        sy += 4 * 21 + 8;
+
+        // Auto-Update row
+        drawBox(g, sx, sy, innerW, 26, cardBg(), BORDER_SUBTLE);
+        g.text(font, "Auto-Update: " + KriticAutoUpdater.getStatus(), sx + 10, sy + 9, TEXT, false);
+
+        int chkX = right - 114;
+        boolean chkHover = hit(mouseX, mouseY, chkX, sy + 4, 60, 18);
+        drawBox(g, chkX, sy + 4, 60, 18, chkHover ? cardHoverBg() : DISABLED_BG, BORDER_GLASS);
+        String chkLbl = "Check";
+        g.text(font, chkLbl, chkX + (60 - font.width(chkLbl)) / 2, sy + 9, TEXT, false);
+        drawPillSwitch(g, right - 44, sy + 5, config.autoUpdate);
+        sy += 32;
+
+        boolean rstHover = hit(mouseX, mouseY, sx, sy, 148, 22);
+        drawBox(g, sx, sy, 148, 22, rstHover ? 0xCC7F1D1D : cardBg(), 0x77F87171);
+        g.text(font, "Reset Module Defaults", sx + 14, sy + 7, 0xFFFCA5A5, false);
     }
 
     @Override
@@ -550,8 +731,8 @@ public class KriticClickGuiScreen extends Screen {
             return true;
         }
         if (event.button() != 0) return false;
-        double mouseX = event.x();
-        double mouseY = event.y();
+        double mouseX = toGuiX(event.x());
+        double mouseY = toGuiY(event.y());
 
         int barY = winY + 10;
         int x = winX + 12;
@@ -589,6 +770,46 @@ public class KriticClickGuiScreen extends Screen {
             return clickHudTab(mouseX, mouseY);
         } else {
             return clickSettingsTab(mouseX, mouseY);
+        }
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        if (activeSliderKey != null) {
+            applySliderAt(toGuiX(event.x()));
+            return true;
+        }
+        return super.mouseDragged(event, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (activeSliderKey != null) {
+            if (activeSliderKey.startsWith("mod:")) {
+                registry.saveToConfig(config);
+            } else {
+                config.save();
+            }
+            activeSliderKey = null;
+            activeModSetting = null;
+            return true;
+        }
+        return super.mouseReleased(event);
+    }
+
+    private void applySliderAt(double guiX) {
+        float pct = activeSliderTrackW <= 0
+                ? 0f
+                : (float) Math.max(0.0, Math.min(1.0, (guiX - activeSliderTrackX) / (double) activeSliderTrackW));
+
+        if ("gui-opacity".equals(activeSliderKey)) {
+            config.guiOpacity = Math.round((0.20f + pct * (0.96f - 0.20f)) * 100f) / 100f;
+        } else if ("gui-scale".equals(activeSliderKey)) {
+            config.guiScale = Math.round((0.70f + pct * (1.35f - 0.70f)) * 100f) / 100f;
+            syncScaledWidgetBounds();
+        } else if (activeModSetting != null) {
+            int val = activeModSetting.min + Math.round(pct * (activeModSetting.max - activeModSetting.min));
+            activeModSetting.value = Math.max(activeModSetting.min, Math.min(activeModSetting.max, val));
         }
     }
 
@@ -657,72 +878,99 @@ public class KriticClickGuiScreen extends Screen {
     }
 
     private boolean clickModuleSettings(double mouseX, double mouseY) {
-        int sx = winX + 16;
+        int sx = winX + 18;
+        int right = winX + winW - 18;
+        int innerW = right - sx;
         int sy = winY + 50;
-        if (hit(mouseX, mouseY, sx, sy, 58, 20)) {
+
+        if (hit(mouseX, mouseY, sx, sy, 24, 20)) {
             editingModule = null;
             return true;
         }
 
-        int ry = sy + 50;
-        int bw = 72;
-        int bx = winX + winW - 16 - bw - 8;
-        if (hit(mouseX, mouseY, bx, ry + 4, bw, 18)) {
+        // Header module state pill switch
+        if (hit(mouseX, mouseY, right - 44, sy, 44, 20)) {
             editingModule.enabled = !editingModule.enabled;
             registry.saveToConfig(config);
             return true;
         }
-        ry += 34;
 
+        List<KriticModule.Setting> intSettings = new ArrayList<>();
+        List<KriticModule.Setting> boolSettings = new ArrayList<>();
+        List<KriticModule.Setting> strSettings = new ArrayList<>();
         for (KriticModule.Setting s : editingModule.settingList()) {
-            int ctrlRight = winX + winW - 24;
-            if (s.type == KriticModule.SettingType.BOOLEAN) {
-                if (hit(mouseX, mouseY, ctrlRight - 46, ry + 4, 46, 18)) {
-                    s.value = !s.asBool();
-                    registry.saveToConfig(config);
-                    return true;
-                }
-            } else if (s.type == KriticModule.SettingType.INT) {
-                int step = (s.max - s.min) >= 80 ? 10 : 1;
-                if (hit(mouseX, mouseY, ctrlRight - 82, ry + 4, 20, 18)) {
-                    s.value = Math.max(s.min, s.asInt() - step);
-                    registry.saveToConfig(config);
-                    return true;
-                }
-                if (hit(mouseX, mouseY, ctrlRight - 20, ry + 4, 20, 18)) {
-                    s.value = Math.min(s.max, s.asInt() + step);
-                    registry.saveToConfig(config);
-                    return true;
-                }
-            } else {
-                if (hit(mouseX, mouseY, ctrlRight - 96, ry + 4, 96, 18)) {
-                    if (s.key.toLowerCase().contains("color")) {
-                        String cur = s.asString();
-                        int idx = 0;
-                        for (int ci = 0; ci < WP_COLORS.length; ci++) {
-                            if (WP_COLORS[ci].equalsIgnoreCase(cur)) {
-                                idx = (ci + 1) % WP_COLORS.length;
-                                break;
-                            }
-                        }
-                        s.value = WP_COLORS[idx];
-                    } else {
-                        String[] presets = {"gg", "GG!", "Good game!", "gf"};
-                        String cur = s.asString();
-                        int idx = 0;
-                        for (int pi = 0; pi < presets.length; pi++) {
-                            if (presets[pi].equals(cur)) {
-                                idx = (pi + 1) % presets.length;
-                                break;
-                            }
-                        }
-                        s.value = presets[idx];
-                    }
-                    registry.saveToConfig(config);
-                    return true;
-                }
+            if (s.type == KriticModule.SettingType.INT) intSettings.add(s);
+            else if (s.type == KriticModule.SettingType.BOOLEAN) boolSettings.add(s);
+            else strSettings.add(s);
+        }
+
+        int ry = sy + 52;
+
+        // Slider click/drag hit detection
+        for (KriticModule.Setting s : intSettings) {
+            int trackX = sx + 162;
+            int trackW = right - trackX - 6;
+            if (hit(mouseX, mouseY, trackX - 6, ry, trackW + 12, 20)) {
+                activeSliderKey = "mod:" + s.key;
+                activeSliderTrackX = trackX;
+                activeSliderTrackW = trackW;
+                activeModSetting = s;
+                applySliderAt(mouseX);
+                return true;
             }
-            ry += 32;
+            ry += 28;
+        }
+
+        if (!intSettings.isEmpty() && (!boolSettings.isEmpty() || !strSettings.isEmpty())) {
+            ry += 6;
+        }
+
+        // 2-column Boolean pill toggle hits
+        int colW = (innerW - 20) / 2;
+        for (int i = 0; i < boolSettings.size(); i++) {
+            KriticModule.Setting s = boolSettings.get(i);
+            int col = i % 2;
+            int row = i / 2;
+            int bx = sx + col * (colW + 20);
+            int by = ry + row * 24;
+            if (hit(mouseX, mouseY, bx, by - 2, colW, 20)) {
+                s.value = !s.asBool();
+                registry.saveToConfig(config);
+                return true;
+            }
+        }
+        int boolRows = (int) Math.ceil(boolSettings.size() / 2.0);
+        ry += boolRows * 24 + (boolRows > 0 ? 8 : 0);
+
+        // String preset hits
+        for (KriticModule.Setting s : strSettings) {
+            if (hit(mouseX, mouseY, right - 104, ry + 2, 96, 20)) {
+                if (s.key.toLowerCase().contains("color")) {
+                    String cur = s.asString();
+                    int idx = 0;
+                    for (int ci = 0; ci < WP_COLORS.length; ci++) {
+                        if (WP_COLORS[ci].equalsIgnoreCase(cur)) {
+                            idx = (ci + 1) % WP_COLORS.length;
+                            break;
+                        }
+                    }
+                    s.value = WP_COLORS[idx];
+                } else {
+                    String[] presets = {"gg", "GG!", "Good game!", "gf"};
+                    String cur = s.asString();
+                    int idx = 0;
+                    for (int pi = 0; pi < presets.length; pi++) {
+                        if (presets[pi].equals(cur)) {
+                            idx = (pi + 1) % presets.length;
+                            break;
+                        }
+                    }
+                    s.value = presets[idx];
+                }
+                registry.saveToConfig(config);
+                return true;
+            }
+            ry += 30;
         }
         return false;
     }
@@ -782,10 +1030,10 @@ public class KriticClickGuiScreen extends Screen {
             return true;
         }
 
-        int sy = winY + 72;
-        int bx = winX + winW - 16 - 58;
+        int sy = winY + 74;
+        int bx = winX + winW - 16 - 48;
         for (int i = 0; i < 7; i++) {
-            if (hit(mouseX, mouseY, bx, sy + 4, 50, 18)) {
+            if (hit(mouseX, mouseY, bx, sy + 2, 42, 22)) {
                 switch (i) {
                     case 0 -> config.hudEnabled = !config.hudEnabled;
                     case 1 -> config.showWorldWaypoints = !config.showWorldWaypoints;
@@ -805,23 +1053,63 @@ public class KriticClickGuiScreen extends Screen {
 
     private boolean clickSettingsTab(double mouseX, double mouseY) {
         int sx = winX + 16;
-        int auY = winY + 54 + 20 + 7 * 25 + 8;
+        int right = winX + winW - 16;
+        int innerW = right - sx;
+        int halfW = (innerW - 10) / 2;
+        int sy = winY + 65;
 
-        int chkX = winX + winW - 16 - 122;
-        if (hit(mouseX, mouseY, chkX, auY + 4, 64, 18)) {
+        // GUI Blur pill toggle
+        if (hit(mouseX, mouseY, sx + halfW - 48, sy + 2, 42, 22)) {
+            config.guiBlur = !config.guiBlur;
+            config.save();
+            return true;
+        }
+        // Custom Pause Menu pill toggle
+        if (hit(mouseX, mouseY, right - 48, sy + 2, 42, 22)) {
+            config.customPauseMenu = !config.customPauseMenu;
+            config.save();
+            return true;
+        }
+        sy += 32;
+
+        // GUI Opacity slider
+        int opTrackX = sx + 240;
+        int opTrackW = right - opTrackX - 14;
+        if (hit(mouseX, mouseY, opTrackX - 6, sy, opTrackW + 12, 26)) {
+            activeSliderKey = "gui-opacity";
+            activeSliderTrackX = opTrackX;
+            activeSliderTrackW = opTrackW;
+            applySliderAt(mouseX);
+            return true;
+        }
+        sy += 32;
+
+        // ClickGUI Scale slider
+        int scTrackX = sx + 240;
+        int scTrackW = right - scTrackX - 14;
+        if (hit(mouseX, mouseY, scTrackX - 6, sy, scTrackW + 12, 26)) {
+            activeSliderKey = "gui-scale";
+            activeSliderTrackX = scTrackX;
+            activeSliderTrackW = scTrackW;
+            applySliderAt(mouseX);
+            return true;
+        }
+        sy += 34 + 13 + 4 * 21 + 8;
+
+        // Auto-Update Check button + pill toggle
+        int chkX = right - 114;
+        if (hit(mouseX, mouseY, chkX, sy + 4, 60, 18)) {
             KriticAutoUpdater.checkAsync(config, true);
             return true;
         }
-
-        int auX = winX + winW - 16 - 54;
-        if (hit(mouseX, mouseY, auX, auY + 4, 46, 18)) {
+        if (hit(mouseX, mouseY, right - 48, sy + 2, 42, 22)) {
             config.autoUpdate = !config.autoUpdate;
             config.save();
             return true;
         }
+        sy += 32;
 
-        int sy = auY + 34;
-        if (hit(mouseX, mouseY, sx, sy, 140, 24)) {
+        if (hit(mouseX, mouseY, sx, sy, 148, 22)) {
             registry.resetDefaults(config);
             return true;
         }
@@ -884,3 +1172,4 @@ public class KriticClickGuiScreen extends Screen {
         }
     }
 }
+

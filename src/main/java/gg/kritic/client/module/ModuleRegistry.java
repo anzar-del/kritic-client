@@ -94,7 +94,8 @@ public class ModuleRegistry {
         register(new KriticModule("armor-status", "Armor Status", Category.HUD,
                 "Renders real equipped armor icons with live durability bars.", true, false, true)
                 .addBool("showBar", "Durability Bar", true)
-                .addBool("showPercent", "Show % Instead", false));
+                .addBool("showPercent", "Show % Instead", false)
+                .addInt("gap", "Slot Gap (px)", 4, 0, 12));
         register(new KriticModule("potion-effects", "Potion Effects", Category.HUD,
                 "Compact active status effects panel with countdown timers.", true, false, true)
                 .addBool("compact", "Compact Layout", false));
@@ -118,6 +119,37 @@ public class ModuleRegistry {
                 "Timestamps, stacked duplicates, and clean chat background.", true, false, true)
                 .addBool("timestamps", "Show Timestamps", true)
                 .addBool("compactBg", "Compact Background", true));
+        register(new KriticModule("clock-hud", "Clock & Session Timer", Category.HUD,
+                "Displays live local time and current play session duration.", true, true, true)
+                .addBool("use24Hour", "24-Hour Format", false)
+                .addBool("showSession", "Show Session Timer", true));
+
+        // --- Additional Built-in Modules (12 new -> 43 total) ---
+        register(new KriticModule("ram-hud", "Memory / RAM Display", Category.MEMORY,
+                "Shows live Java heap usage (MB & percentage) on screen.", false, true, true)
+                .addBool("showPercent", "Show Percentage", true));
+        register(new KriticModule("biome-hud", "Biome Display", Category.HUD,
+                "Displays the exact biome name you are currently standing in.", false, true, true));
+        register(new KriticModule("server-ip-hud", "Server IP Display", Category.HUD,
+                "Shows the current multiplayer server address or Singleplayer.", false, true, true));
+        register(new KriticModule("day-counter", "Day Counter", Category.HUD,
+                "Tracks the current in-game Minecraft world day number.", false, true, true));
+        register(new KriticModule("totem-counter", "Totem Counter", Category.COMBAT,
+                "Counts Totems of Undying in your inventory and offhand.", false, true, true));
+        register(new KriticModule("pearl-counter", "Pearl Counter", Category.COMBAT,
+                "Counts Ender Pearls currently available in your inventory.", false, true, true));
+        register(new KriticModule("speed-hud", "Speed Display", Category.HUD,
+                "Measures live movement speed in blocks per second (b/s).", false, true, true));
+        register(new KriticModule("entity-counter", "Entity Counter", Category.RENDERING,
+                "Shows how many entities are currently loaded near you.", false, true, true));
+        register(new KriticModule("frame-time-hud", "Frame Time (ms)", Category.MEMORY,
+                "Displays live frame render time in milliseconds for smoothness checks.", false, true, true));
+        register(new KriticModule("saturation-hud", "Saturation & Food", Category.HUD,
+                "Shows exact hunger points and hidden saturation level.", false, true, true));
+        register(new KriticModule("light-level-hud", "Light Level HUD", Category.RENDERING,
+                "Displays block light level (0-15) with low-light mob spawn warning.", false, true, true));
+        register(new KriticModule("target-hud", "Target Info", Category.COMBAT,
+                "Shows the name and health of the mob or player under your crosshair.", false, true, true));
     }
 
     private void register(KriticModule mod) {

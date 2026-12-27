@@ -26,6 +26,12 @@ public class KriticConfig {
     public boolean hudShowGrid = false;
     public boolean autoUpdate = true;
 
+    // ClickGUI look & feel
+    public boolean guiBlur = true;
+    public float guiOpacity = 0.68f;
+    public float guiScale = 1.0f;
+    public boolean customPauseMenu = true;
+
     public Map<String, HudPosition> hudLayout = new LinkedHashMap<>();
     public Map<String, ModuleState> modules = new LinkedHashMap<>();
     public List<Waypoint> waypoints = new ArrayList<>();
@@ -119,6 +125,12 @@ public class KriticConfig {
                     if (loaded.modules == null) loaded.modules = new LinkedHashMap<>();
                     if (loaded.waypoints == null) loaded.waypoints = new ArrayList<>();
                     if (loaded.hudLayout == null) loaded.hudLayout = new LinkedHashMap<>();
+                    if (loaded.guiOpacity < 0.2f || loaded.guiOpacity > 0.96f || Float.isNaN(loaded.guiOpacity)) {
+                        loaded.guiOpacity = 0.68f;
+                    }
+                    if (loaded.guiScale < 0.7f || loaded.guiScale > 1.35f || Float.isNaN(loaded.guiScale)) {
+                        loaded.guiScale = 1.0f;
+                    }
                     return loaded;
                 }
             } catch (IOException ignored) {
