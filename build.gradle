@@ -54,9 +54,3 @@ jar {
         rename { "${it}_${inputs.properties.archivesName}" }
     }
 }
-sourceSets {
-    main {
-        java.srcDirs = ['src - Copy/main/java']
-        resources.srcDirs = ['src - Copy/main/resources']
-    }
-}
