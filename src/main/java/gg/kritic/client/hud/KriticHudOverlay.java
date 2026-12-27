@@ -99,9 +99,9 @@ public class KriticHudOverlay implements HudElement {
         if (mc.player == null || mc.level == null) {
             return;
         }
-        if (config.hideInF1 && mc.options.hideGui) {
-            return;
-        }
+        
+        
+        
 
         Font font = mc.font;
         int screenWidth = graphics.guiWidth();
