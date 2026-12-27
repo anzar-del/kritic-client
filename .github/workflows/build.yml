@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -27,8 +30,29 @@ jobs:
       - name: Build Fabric mod JAR
         run: gradle build
 
-      - name: Upload Kritic Client JAR
+      - name: Generate update manifest (version.json)
+        run: |
+          JAR=$(ls build/libs/kritic-client-*.jar | grep -v '\-sources\.jar$' | head -n 1)
+          JAR_NAME=$(basename "$JAR")
+          SHA256=$(sha256sum "$JAR" | awk '{print $1}')
+          printf '{\n  "version": "%s",\n  "build": %s,\n  "jarName": "%s",\n  "sha256": "%s"\n}\n' \
+            "1.0.0+26.2" "${{ github.run_number }}" "$JAR_NAME" "$SHA256" > build/libs/version.json
+          cat build/libs/version.json
+
+      - name: Upload Kritic Client JAR artifact
         uses: actions/upload-artifact@v4
         with:
           name: kritic-client-26.2-jar
           path: build/libs/*.jar
+
+      - name: Auto-publish latest GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Kritic Client Latest (MC 26.2)
+          body: "Automated build #${{ github.run_number }} for Minecraft 26.2 (Fabric 0.20.1, Java 25)."
+          make_latest: "true"
+          files: |
+            build/libs/kritic-client-*.jar
+            !build/libs/*-sources.jar
+            build/libs/version.json
