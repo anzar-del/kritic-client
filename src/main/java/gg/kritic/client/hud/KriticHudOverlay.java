@@ -3,11 +3,11 @@ package gg.kritic.client.hud;
 import gg.kritic.client.config.KriticConfig;
 import gg.kritic.client.module.KriticModule;
 import gg.kritic.client.module.ModuleRegistry;
-import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -23,10 +23,9 @@ import java.util.Collection;
 import java.util.Deque;
 import java.util.Locale;
 
-public class KriticHudOverlay implements HudRenderCallback {
+public class KriticHudOverlay implements HudElement {
     private static final int BG_COLOR = 0xCC0B0D10;
     private static final int ACCENT_COLOR = 0xFF4ADE80;
-    private static final int ACCENT_BORDER = 0xAA4ADE80;
     private static final int TEXT_COLOR = 0xFFF2F4F7;
     private static final int MUTED_COLOR = 0xFF9AA4B2;
     private static final int DANGER_COLOR = 0xFFF87171;
@@ -47,7 +46,6 @@ public class KriticHudOverlay implements HudRenderCallback {
     private boolean prevAttackDown = false;
     private boolean prevUseDown = false;
 
-    // Live combat tracking
     private int comboCount = 0;
     private double lastReachBlocks = 0.0;
     private long lastHitMs = 0L;
@@ -93,7 +91,7 @@ public class KriticHudOverlay implements HudRenderCallback {
     }
 
     @Override
-    public void onHudRender(GuiGraphics graphics, DeltaTracker deltaTracker) {
+    public void extractRenderState(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
         if (!config.hudEnabled) {
             return;
         }
@@ -115,7 +113,7 @@ public class KriticHudOverlay implements HudRenderCallback {
         float camPitch = mc.player.getViewXRot(tickDelta);
         double fov = mc.options.fov().get();
 
-        // 1) World-space Waypoints (UNLIMITED distance: works at 10k, 50k, 500k blocks away!)
+        // 1) Global Waypoints (UNLIMITED distance: works at 10k, 50k, 500k+ blocks away!)
         if (config.showWorldWaypoints && registry.isEnabled("waypoints") && !config.waypoints.isEmpty()) {
             renderWorldWaypoints(graphics, font, mc, camPos, camYaw, camPitch, fov, screenWidth, screenHeight);
         }
@@ -130,7 +128,7 @@ public class KriticHudOverlay implements HudRenderCallback {
             renderDirectionCompass(graphics, font, camYaw, screenWidth);
         }
 
-        // 4) Top-left HUD stack (kept exact and crisp as requested)
+        // 4) Top-left HUD stack (FPS, Ping, CPS, Coords)
         KriticModule hudMod = registry.get("hud-suite");
         boolean hudOn = hudMod != null && hudMod.enabled;
         int leftX = 10;
@@ -141,8 +139,8 @@ public class KriticHudOverlay implements HudRenderCallback {
             String suffix = " FPS";
             int w = font.width(num + suffix);
             graphics.fill(leftX, leftY, leftX + w + 10, leftY + 14, BG_COLOR);
-            graphics.drawString(font, num, leftX + 5, leftY + 3, ACCENT_COLOR, false);
-            graphics.drawString(font, suffix, leftX + 5 + font.width(num), leftY + 3, TEXT_COLOR, false);
+            graphics.text(font, num, leftX + 5, leftY + 3, ACCENT_COLOR, false);
+            graphics.text(font, suffix, leftX + 5 + font.width(num), leftY + 3, TEXT_COLOR, false);
             leftY += 17;
         }
 
@@ -183,7 +181,7 @@ public class KriticHudOverlay implements HudRenderCallback {
             renderPotionEffects(graphics, font, mc, leftX, Math.max(leftY + 12, screenHeight / 2 - 36));
         }
 
-        // 6) Top-right Keystrokes (kept exact and crisp as requested)
+        // 6) Top-right Keystrokes
         if (hudOn && hudMod.getBool("showKeystrokes", true)) {
             drawKeystrokes(graphics, font, mc, screenWidth - 68, 10);
         }
@@ -193,20 +191,14 @@ public class KriticHudOverlay implements HudRenderCallback {
             renderArmorStatus(graphics, font, mc, screenWidth, screenHeight);
         }
 
-        // 8) Custom Crosshair Editor overlay (only if user wants custom reticle)
+        // 8) Custom Crosshair Editor overlay
         if (registry.isEnabled("crosshair-editor")) {
             renderCustomCrosshair(graphics, screenWidth / 2, screenHeight / 2);
         }
     }
 
-    /**
-     * Renders every enabled waypoint in the player's current dimension using 3D-to-2D math.
-     * Because it projects mathematically rather than reading loaded chunks, waypoints stay
-     * visible even 10,000+ or 100,000+ blocks away, matching the exact HUD preview design:
-     * dark rounded card + green border + colored name + " · " + white distance + diamond pin.
-     */
     private void renderWorldWaypoints(
-            GuiGraphics graphics,
+            GuiGraphicsExtractor graphics,
             Font font,
             Minecraft mc,
             Vec3 camPos,
@@ -221,7 +213,7 @@ public class KriticHudOverlay implements HudRenderCallback {
         boolean useKm = wpMod != null && wpMod.getBool("useKm", false);
         boolean showPin = wpMod == null || wpMod.getBool("showPin", true);
 
-        String currentDim = mc.level.dimension().location().toString();
+        String currentDim = mc.level.dimension().identifier().toString();
 
         for (KriticConfig.Waypoint wp : config.waypoints) {
             if (!wp.enabled || !currentDim.equals(wp.dimension)) {
@@ -256,7 +248,6 @@ public class KriticHudOverlay implements HudRenderCallback {
             int drawX = Math.round(proj.screenX - boxW / 2f);
             int drawY = Math.round(proj.screenY - boxH - (showPin ? 8 : 0));
 
-            // Keep badge safely inside viewport edges
             drawX = Math.max(4, Math.min(screenWidth - boxW - 4, drawX));
             drawY = Math.max(4, Math.min(screenHeight - boxH - 12, drawY));
 
@@ -264,11 +255,11 @@ public class KriticHudOverlay implements HudRenderCallback {
 
             int tx = drawX + padX;
             int ty = drawY + 4;
-            graphics.drawString(font, nameText, tx, ty, accentArgb, false);
+            graphics.text(font, nameText, tx, ty, accentArgb, false);
             tx += font.width(nameText);
-            graphics.drawString(font, sep, tx, ty, 0xFFCBD5E1, false);
+            graphics.text(font, sep, tx, ty, 0xFFCBD5E1, false);
             tx += font.width(sep);
-            graphics.drawString(font, distText, tx, ty, TEXT_COLOR, false);
+            graphics.text(font, distText, tx, ty, TEXT_COLOR, false);
 
             if (showPin) {
                 int pinX = drawX + boxW / 2;
@@ -279,7 +270,7 @@ public class KriticHudOverlay implements HudRenderCallback {
     }
 
     private void renderTntTimers(
-            GuiGraphics graphics,
+            GuiGraphicsExtractor graphics,
             Font font,
             Minecraft mc,
             Vec3 camPos,
@@ -317,11 +308,11 @@ public class KriticHudOverlay implements HudRenderCallback {
             int x = Math.round(proj.screenX - w / 2f);
             int y = Math.round(proj.screenY - 14);
             drawRoundedBorderBox(graphics, x, y, w, 13, BG_COLOR, (color & 0x00FFFFFF) | 0x99000000);
-            graphics.drawString(font, label, x + 4, y + 3, color, false);
+            graphics.text(font, label, x + 4, y + 3, color, false);
         }
     }
 
-    private void renderDirectionCompass(GuiGraphics graphics, Font font, float yawDeg, int screenWidth) {
+    private void renderDirectionCompass(GuiGraphicsExtractor graphics, Font font, float yawDeg, int screenWidth) {
         KriticModule mod = registry.get("direction-hud");
         boolean showDeg = mod == null || mod.getBool("showDegrees", true);
 
@@ -340,20 +331,19 @@ public class KriticHudOverlay implements HudRenderCallback {
                 int x = startX + barW / 2 + Math.round((diff / 85f) * (barW / 2f - 10));
                 String lbl = dirs[i];
                 int col = lbl.equals("N") ? ACCENT_COLOR : (lbl.length() == 1 ? TEXT_COLOR : MUTED_COLOR);
-                graphics.drawString(font, lbl, x - font.width(lbl) / 2, startY + 3, col, false);
+                graphics.text(font, lbl, x - font.width(lbl) / 2, startY + 3, col, false);
             }
         }
 
-        // Center notch
         graphics.fill(screenWidth / 2, startY, screenWidth / 2 + 1, startY + 3, ACCENT_COLOR);
 
         if (showDeg) {
             String degText = Math.round(normalized) + "°";
-            graphics.drawString(font, degText, screenWidth / 2 - font.width(degText) / 2, startY + 17, MUTED_COLOR, false);
+            graphics.text(font, degText, screenWidth / 2 - font.width(degText) / 2, startY + 17, MUTED_COLOR, false);
         }
     }
 
-    private void renderPotionEffects(GuiGraphics graphics, Font font, Minecraft mc, int x, int startY) {
+    private void renderPotionEffects(GuiGraphicsExtractor graphics, Font font, Minecraft mc, int x, int startY) {
         Collection<MobEffectInstance> effects = mc.player.getActiveEffects();
         if (effects.isEmpty()) return;
 
@@ -374,7 +364,7 @@ public class KriticHudOverlay implements HudRenderCallback {
         }
     }
 
-    private void renderArmorStatus(GuiGraphics graphics, Font font, Minecraft mc, int screenWidth, int screenHeight) {
+    private void renderArmorStatus(GuiGraphicsExtractor graphics, Font font, Minecraft mc, int screenWidth, int screenHeight) {
         KriticModule mod = registry.get("armor-status");
         boolean showBar = mod == null || mod.getBool("showBar", true);
         boolean showPct = mod != null && mod.getBool("showPercent", false);
@@ -418,9 +408,8 @@ public class KriticHudOverlay implements HudRenderCallback {
                 int barColor = ratio < 0.2f ? DANGER_COLOR : (ratio >= 0.92f ? ACCENT_COLOR : TEAL_COLOR);
 
                 String text = showPct ? Math.round(ratio * 100f) + "%" : rem + " / " + max;
-                // Actual equipped armor icon!
-                graphics.renderItem(stack, panelX + 5, y + 2);
-                graphics.drawString(font, text, panelX + 26, y + (showBar ? 3 : 6), valColor, false);
+                graphics.item(stack, panelX + 5, y + 2);
+                graphics.text(font, text, panelX + 26, y + (showBar ? 3 : 6), valColor, false);
 
                 if (showBar) {
                     int barX = panelX + 26;
@@ -433,7 +422,7 @@ public class KriticHudOverlay implements HudRenderCallback {
         }
     }
 
-    private void renderCustomCrosshair(GuiGraphics graphics, int cx, int cy) {
+    private void renderCustomCrosshair(GuiGraphicsExtractor graphics, int cx, int cy) {
         KriticModule mod = registry.get("crosshair-editor");
         int gap = mod != null ? mod.getInt("gap", 2) : 2;
         int len = mod != null ? mod.getInt("length", 4) : 4;
@@ -441,7 +430,6 @@ public class KriticHudOverlay implements HudRenderCallback {
         int rgb = KriticConfig.parseHexRgb(mod != null ? mod.getString("color", "#FFFFFF") : "#FFFFFF", 0xFFFFFF);
         int argb = 0xDD000000 | rgb;
 
-        // Top, bottom, left, right arms
         graphics.fill(cx, cy - gap - len, cx + 1, cy - gap, argb);
         graphics.fill(cx, cy + gap + 1, cx + 1, cy + gap + 1 + len, argb);
         graphics.fill(cx - gap - len, cy, cx - gap, cy + 1, argb);
@@ -451,7 +439,7 @@ public class KriticHudOverlay implements HudRenderCallback {
         }
     }
 
-    private void drawKeystrokes(GuiGraphics graphics, Font font, Minecraft mc, int startX, int startY) {
+    private void drawKeystrokes(GuiGraphicsExtractor graphics, Font font, Minecraft mc, int startX, int startY) {
         int size = 18;
         int gap = 2;
 
@@ -467,32 +455,30 @@ public class KriticHudOverlay implements HudRenderCallback {
         graphics.fill(startX + 12, spaceY + 5, startX + spaceW - 12, spaceY + 7, jumpDown ? 0xFF07120A : TEXT_COLOR);
     }
 
-    private void drawKeyCap(GuiGraphics graphics, Font font, String label, int x, int y, int size, boolean pressed) {
+    private void drawKeyCap(GuiGraphicsExtractor graphics, Font font, String label, int x, int y, int size, boolean pressed) {
         graphics.fill(x, y, x + size, y + size, pressed ? ACCENT_COLOR : BG_COLOR);
         int textX = x + (size - font.width(label)) / 2;
         int textY = y + (size - font.lineHeight) / 2 + 1;
-        graphics.drawString(font, label, textX, textY, pressed ? 0xFF07120A : TEXT_COLOR, false);
+        graphics.text(font, label, textX, textY, pressed ? 0xFF07120A : TEXT_COLOR, false);
     }
 
-    private void drawPill(GuiGraphics graphics, Font font, String text, int x, int y, int color) {
+    private void drawPill(GuiGraphicsExtractor graphics, Font font, String text, int x, int y, int color) {
         int w = font.width(text) + 10;
         graphics.fill(x, y, x + w, y + 14, BG_COLOR);
-        graphics.drawString(font, text, x + 5, y + 3, color, false);
+        graphics.text(font, text, x + 5, y + 3, color, false);
     }
 
-    private void drawRoundedBorderBox(GuiGraphics g, int x, int y, int w, int h, int bg, int border) {
-        // Soft chamfered rounded rectangle look
+    private void drawRoundedBorderBox(GuiGraphicsExtractor g, int x, int y, int w, int h, int bg, int border) {
         g.fill(x + 1, y, x + w - 1, y + h, bg);
         g.fill(x, y + 1, x + 1, y + h - 1, bg);
         g.fill(x + w - 1, y + 1, x + w, y + h - 1, bg);
-        // 1px border
         g.fill(x + 1, y, x + w - 1, y + 1, border);
         g.fill(x + 1, y + h - 1, x + w - 1, y + h, border);
         g.fill(x, y + 1, x + 1, y + h - 1, border);
         g.fill(x + w - 1, y + 1, x + w, y + h - 1, border);
     }
 
-    private void drawDiamondPin(GuiGraphics g, int cx, int cy, int color) {
+    private void drawDiamondPin(GuiGraphicsExtractor g, int cx, int cy, int color) {
         g.fill(cx, cy - 3, cx + 1, cy + 4, color);
         g.fill(cx - 1, cy - 2, cx + 2, cy + 3, color);
         g.fill(cx - 2, cy - 1, cx + 3, cy + 2, color);

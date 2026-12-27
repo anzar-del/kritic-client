@@ -8,15 +8,20 @@ import gg.kritic.client.module.KriticModule;
 import gg.kritic.client.module.ModuleRegistry;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
-import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import org.lwjgl.glfw.GLFW;
 
 public class KriticClient implements ClientModInitializer {
     public static final String MOD_ID = "kritic";
+
+    private static final KeyMapping.Category KRITIC_CATEGORY =
+            KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
 
     private static KriticConfig config;
     private static ModuleRegistry registry;
@@ -39,22 +44,26 @@ public class KriticClient implements ClientModInitializer {
         registry.loadFromConfig(config);
         hudOverlay = new KriticHudOverlay(config, registry);
 
-        openMenuKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.kritic.open_menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "category.kritic"));
-        openWaypointsKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.kritic.open_waypoints", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M, "category.kritic"));
-        toggleSprintKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.kritic.toggle_sprint", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_I, "category.kritic"));
-        toggleFullbrightKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.kritic.toggle_fullbright", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G, "category.kritic"));
-        zoomKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.kritic.zoom", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_C, "category.kritic"));
-        addWaypointKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.kritic.add_waypoint", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_B, "category.kritic"));
-        toggleWaypointsKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.kritic.toggle_waypoints", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_N, "category.kritic"));
+        openMenuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.kritic.open_menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, KRITIC_CATEGORY));
+        openWaypointsKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.kritic.open_waypoints", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M, KRITIC_CATEGORY));
+        toggleSprintKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.kritic.toggle_sprint", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_I, KRITIC_CATEGORY));
+        toggleFullbrightKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.kritic.toggle_fullbright", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G, KRITIC_CATEGORY));
+        zoomKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.kritic.zoom", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_C, KRITIC_CATEGORY));
+        addWaypointKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.kritic.add_waypoint", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_B, KRITIC_CATEGORY));
+        toggleWaypointsKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.kritic.toggle_waypoints", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_N, KRITIC_CATEGORY));
 
-        HudRenderCallback.EVENT.register(hudOverlay);
+        HudElementRegistry.attachElementBefore(
+                VanillaHudElements.CHAT,
+                Identifier.fromNamespaceAndPath(MOD_ID, "hud"),
+                hudOverlay
+        );
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.player == null || client.level == null) {
@@ -82,8 +91,8 @@ public class KriticClient implements ClientModInitializer {
                 if (ts != null) {
                     ts.enabled = !ts.enabled;
                     registry.saveToConfig(config);
-                    client.player.displayClientMessage(
-                            Component.literal("Toggle Sprint: " + (ts.enabled ? "ON" : "OFF")), true);
+                    client.player.sendOverlayMessage(
+                            Component.literal("Toggle Sprint: " + (ts.enabled ? "ON" : "OFF")));
                 }
             }
 
@@ -95,28 +104,28 @@ public class KriticClient implements ClientModInitializer {
                     int boost = fb.getInt("gamma", 12);
                     client.options.gamma().set(fb.enabled ? (double) boost : 1.0);
                     registry.saveToConfig(config);
-                    client.player.displayClientMessage(
-                            Component.literal("Fullbright: " + (fb.enabled ? "ON" : "OFF")), true);
+                    client.player.sendOverlayMessage(
+                            Component.literal("Fullbright: " + (fb.enabled ? "ON" : "OFF")));
                 }
             }
 
             // Quick-add global Waypoint at current coordinates
             while (addWaypointKey.consumeClick()) {
                 BlockPos pos = client.player.blockPosition();
-                String dim = client.level.dimension().location().toString();
+                String dim = client.level.dimension().identifier().toString();
                 String name = "Point " + (config.waypoints.size() + 1);
                 config.waypoints.add(new KriticConfig.Waypoint(name, dim, pos.getX(), pos.getY(), pos.getZ(), "#4ADE80"));
                 config.save();
-                client.player.displayClientMessage(
-                        Component.literal("Saved waypoint " + name + " (" + pos.getX() + ", " + pos.getY() + ", " + pos.getZ() + ")"), true);
+                client.player.sendOverlayMessage(
+                        Component.literal("Saved waypoint " + name + " (" + pos.getX() + ", " + pos.getY() + ", " + pos.getZ() + ")"));
             }
 
             // Toggle global Waypoints visibility
             while (toggleWaypointsKey.consumeClick()) {
                 config.showWorldWaypoints = !config.showWorldWaypoints;
                 config.save();
-                client.player.displayClientMessage(
-                        Component.literal("Waypoints: " + (config.showWorldWaypoints ? "SHOWN" : "HIDDEN")), true);
+                client.player.sendOverlayMessage(
+                        Component.literal("Waypoints: " + (config.showWorldWaypoints ? "SHOWN" : "HIDDEN")));
             }
 
             // Apply persistent Toggle Sprint
