@@ -71,18 +71,18 @@ public class KriticClient implements ClientModInitializer {
             }
 
             // Track live CPS + combo/reach while playing
-            if (client.screen == null) {
+            if (client.gui.screen() == null) {
                 hudOverlay.tickClicks(client);
             }
 
             // Open Kritic Mod Menu (ClickGUI)
             while (openMenuKey.consumeClick()) {
-                client.setScreen(new KriticClickGuiScreen(config, registry, KriticClickGuiScreen.Tab.MODULES));
+                client.gui.setScreen(new KriticClickGuiScreen(config, registry, KriticClickGuiScreen.Tab.MODULES));
             }
 
             // Open Waypoint Manager tab directly
             while (openWaypointsKey.consumeClick()) {
-                client.setScreen(new KriticClickGuiScreen(config, registry, KriticClickGuiScreen.Tab.WAYPOINTS));
+                client.gui.setScreen(new KriticClickGuiScreen(config, registry, KriticClickGuiScreen.Tab.WAYPOINTS));
             }
 
             // Toggle Sprint
@@ -130,7 +130,7 @@ public class KriticClient implements ClientModInitializer {
 
             // Apply persistent Toggle Sprint
             if (registry.isEnabled("toggle-sprint")
-                    && client.screen == null
+                    &&  == null
                     && client.options.keyUp.isDown()
                     && !client.player.isShiftKeyDown()) {
                 client.player.setSprinting(true);
@@ -147,7 +147,7 @@ public class KriticClient implements ClientModInitializer {
 
             // Precision Zoom (hold C)
             KriticModule zoomMod = registry.get("smooth-zoom");
-            boolean zoomActive = zoomMod != null && zoomMod.enabled && zoomKey.isDown() && client.screen == null;
+            boolean zoomActive = zoomMod != null && zoomMod.enabled && zoomKey.isDown() &&  == null;
             if (zoomActive) {
                 if (savedFovBeforeZoom == null) {
                     savedFovBeforeZoom = client.options.fov().get();
