@@ -130,7 +130,7 @@ public class KriticClient implements ClientModInitializer {
 
             // Apply persistent Toggle Sprint
             if (registry.isEnabled("toggle-sprint")
-                    &&  == null
+                    && client.gui.screen() == null
                     && client.options.keyUp.isDown()
                     && !client.player.isShiftKeyDown()) {
                 client.player.setSprinting(true);
@@ -147,7 +147,7 @@ public class KriticClient implements ClientModInitializer {
 
             // Precision Zoom (hold C)
             KriticModule zoomMod = registry.get("smooth-zoom");
-            boolean zoomActive = zoomMod != null && zoomMod.enabled && zoomKey.isDown() &&  == null;
+            boolean zoomActive = zoomMod != null && zoomMod.enabled && zoomKey.isDown() && client.gui.screen() == null;
             if (zoomActive) {
                 if (savedFovBeforeZoom == null) {
                     savedFovBeforeZoom = client.options.fov().get();
