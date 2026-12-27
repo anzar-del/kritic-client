@@ -6,6 +6,7 @@ import gg.kritic.client.hud.WorldProjection;
 import gg.kritic.client.module.KriticModule;
 import gg.kritic.client.module.KriticModule.Category;
 import gg.kritic.client.module.ModuleRegistry;
+import gg.kritic.client.update.KriticAutoUpdater;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
@@ -481,7 +482,22 @@ public class KriticClickGuiScreen extends Screen {
             sy += 25;
         }
 
-        sy += 12;
+        sy += 8;
+        drawBox(g, sx, sy, winW - 32, 26, CARD_BG, BORDER);
+        g.text(font, "Auto-Update (" + KriticAutoUpdater.getStatus() + ")", sx + 10, sy + 9, TEXT, false);
+
+        int chkX = winX + winW - 16 - 122;
+        boolean chkHover = hit(mouseX, mouseY, chkX, sy + 4, 64, 18);
+        drawBox(g, chkX, sy + 4, 64, 18, chkHover ? CARD_HOVER : DISABLED_BG, BORDER);
+        String chkLbl = "Check";
+        g.text(font, chkLbl, chkX + (64 - font.width(chkLbl)) / 2, sy + 9, TEXT, false);
+
+        int auX = winX + winW - 16 - 54;
+        drawBox(g, auX, sy + 4, 46, 18, config.autoUpdate ? ENABLED_BG : DISABLED_BG, config.autoUpdate ? ENABLED_BORDER : BORDER);
+        String auLbl = config.autoUpdate ? "ON" : "OFF";
+        g.text(font, auLbl, auX + (46 - font.width(auLbl)) / 2, sy + 9, TEXT, false);
+        sy += 34;
+
         boolean rstHover = hit(mouseX, mouseY, sx, sy, 140, 24);
         drawBox(g, sx, sy, 140, 24, rstHover ? 0xFF7F1D1D : CARD_BG, 0x77F87171);
         g.text(font, "Reset Module Defaults", sx + 12, sy + 8, 0xFFFCA5A5, false);
@@ -789,7 +805,22 @@ public class KriticClickGuiScreen extends Screen {
 
     private boolean clickSettingsTab(double mouseX, double mouseY) {
         int sx = winX + 16;
-        int sy = winY + 54 + 20 + 7 * 25 + 12;
+        int auY = winY + 54 + 20 + 7 * 25 + 8;
+
+        int chkX = winX + winW - 16 - 122;
+        if (hit(mouseX, mouseY, chkX, auY + 4, 64, 18)) {
+            KriticAutoUpdater.checkAsync(config, true);
+            return true;
+        }
+
+        int auX = winX + winW - 16 - 54;
+        if (hit(mouseX, mouseY, auX, auY + 4, 46, 18)) {
+            config.autoUpdate = !config.autoUpdate;
+            config.save();
+            return true;
+        }
+
+        int sy = auY + 34;
         if (hit(mouseX, mouseY, sx, sy, 140, 24)) {
             registry.resetDefaults(config);
             return true;

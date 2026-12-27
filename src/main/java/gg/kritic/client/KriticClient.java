@@ -6,6 +6,7 @@ import gg.kritic.client.gui.KriticClickGuiScreen;
 import gg.kritic.client.hud.KriticHudOverlay;
 import gg.kritic.client.module.KriticModule;
 import gg.kritic.client.module.ModuleRegistry;
+import gg.kritic.client.update.KriticAutoUpdater;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
@@ -43,6 +44,7 @@ public class KriticClient implements ClientModInitializer {
         registry = new ModuleRegistry();
         registry.loadFromConfig(config);
         hudOverlay = new KriticHudOverlay(config, registry);
+        KriticAutoUpdater.checkAsync(config, false);
 
         openMenuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.kritic.open_menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, KRITIC_CATEGORY));
@@ -68,6 +70,12 @@ public class KriticClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.player == null || client.level == null) {
                 return;
+            }
+
+            // Notify player once when an auto-update finishes downloading
+            if (KriticAutoUpdater.consumeUpdateReadyNotification()) {
+                client.player.sendOverlayMessage(
+                        Component.literal("Kritic Client updated (" + KriticAutoUpdater.getPendingVersionLabel() + ") — restart Minecraft to apply!"));
             }
 
             // Track live CPS + combo/reach while playing

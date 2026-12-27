@@ -24,6 +24,7 @@ public class KriticConfig {
     public boolean showWorldWaypoints = true;
     public boolean hudSnapEnabled = true;
     public boolean hudShowGrid = false;
+    public boolean autoUpdate = true;
 
     public Map<String, HudPosition> hudLayout = new LinkedHashMap<>();
     public Map<String, ModuleState> modules = new LinkedHashMap<>();
