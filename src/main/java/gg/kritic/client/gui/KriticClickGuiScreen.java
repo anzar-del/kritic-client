@@ -1,6 +1,7 @@
 package gg.kritic.client.gui;
 
 import gg.kritic.client.config.KriticConfig;
+import gg.kritic.client.hud.KriticHudOverlay;
 import gg.kritic.client.hud.WorldProjection;
 import gg.kritic.client.module.KriticModule;
 import gg.kritic.client.module.KriticModule.Category;
@@ -41,6 +42,7 @@ public class KriticClickGuiScreen extends Screen {
 
     private final KriticConfig config;
     private final ModuleRegistry registry;
+    private final KriticHudOverlay hudOverlay;
 
     private Tab activeTab;
     private Category filterCategory = null;
@@ -58,10 +60,11 @@ public class KriticClickGuiScreen extends Screen {
 
     private int winX, winY, winW, winH;
 
-    public KriticClickGuiScreen(KriticConfig config, ModuleRegistry registry, Tab initialTab) {
+    public KriticClickGuiScreen(KriticConfig config, ModuleRegistry registry, KriticHudOverlay hudOverlay, Tab initialTab) {
         super(Component.literal("Kritic Mod Menu"));
         this.config = config;
         this.registry = registry;
+        this.hudOverlay = hudOverlay;
         this.activeTab = initialTab;
     }
 
@@ -167,6 +170,12 @@ public class KriticClickGuiScreen extends Screen {
             g.text(font, labels[i], x + (tw - font.width(labels[i])) / 2, barY + 8, fg, false);
             x += tw + 6;
         }
+
+        // Quick Edit HUD button in top bar
+        int editW = font.width("Edit HUD") + 16;
+        boolean editHover = hit(mouseX, mouseY, x, barY, editW, 24);
+        drawBox(g, x, barY, editW, 24, editHover ? 0xFF62E593 : 0xFF1D5E37, ENABLED_BORDER);
+        g.text(font, "Edit HUD", x + 8, barY + 8, editHover ? 0xFF07120A : TEXT, false);
 
         int closeX = winX + winW - 34;
         boolean closeHover = hit(mouseX, mouseY, closeX, barY, 22, 24);
@@ -408,6 +417,14 @@ public class KriticClickGuiScreen extends Screen {
         int sx = winX + 16;
         int sy = winY + 54;
         g.text(font, "HUD Quick Toggles", sx, sy, TEXT, false);
+
+        int btnW = 138;
+        int btnX = winX + winW - 16 - btnW;
+        boolean editHover = hit(mouseX, mouseY, btnX, sy - 4, btnW, 18);
+        drawBox(g, btnX, sy - 4, btnW, 18, editHover ? 0xFF62E593 : ACCENT, ACCENT);
+        String editLbl = "Drag / Resize HUD";
+        g.text(font, editLbl, btnX + (btnW - font.width(editLbl)) / 2, sy + 1, 0xFF07120A, false);
+
         sy += 18;
 
         String[] labels = {
@@ -533,6 +550,12 @@ public class KriticClickGuiScreen extends Screen {
                 return true;
             }
             x += tw + 6;
+        }
+
+        int editW = font.width("Edit HUD") + 16;
+        if (hit(mouseX, mouseY, x, barY, editW, 24)) {
+            openHudEditor();
+            return true;
         }
 
         if (hit(mouseX, mouseY, winX + winW - 34, barY, 22, 24)) {
@@ -736,6 +759,13 @@ public class KriticClickGuiScreen extends Screen {
     }
 
     private boolean clickHudTab(double mouseX, double mouseY) {
+        int btnW = 138;
+        int btnX = winX + winW - 16 - btnW;
+        if (hit(mouseX, mouseY, btnX, winY + 50, btnW, 18)) {
+            openHudEditor();
+            return true;
+        }
+
         int sy = winY + 72;
         int bx = winX + winW - 16 - 58;
         for (int i = 0; i < 7; i++) {
@@ -770,6 +800,12 @@ public class KriticClickGuiScreen extends Screen {
     private void toggleById(String id) {
         KriticModule mod = registry.get(id);
         if (mod != null) mod.enabled = !mod.enabled;
+    }
+
+    private void openHudEditor() {
+        if (this.minecraft != null) {
+            this.minecraft.gui.setScreen(new KriticHudEditorScreen(config, registry, hudOverlay, this));
+        }
     }
 
     @Override

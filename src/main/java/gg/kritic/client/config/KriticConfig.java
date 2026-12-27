@@ -22,9 +22,56 @@ public class KriticConfig {
     public boolean hudEnabled = true;
     public boolean hideInF1 = true;
     public boolean showWorldWaypoints = true;
+    public boolean hudSnapEnabled = true;
+    public boolean hudShowGrid = false;
 
+    public Map<String, HudPosition> hudLayout = new LinkedHashMap<>();
     public Map<String, ModuleState> modules = new LinkedHashMap<>();
     public List<Waypoint> waypoints = new ArrayList<>();
+
+    public static class HudPosition {
+        public float xPct;
+        public float yPct;
+        public float scale;
+
+        public HudPosition() {
+            this.xPct = 0.02f;
+            this.yPct = 0.02f;
+            this.scale = 1.0f;
+        }
+
+        public HudPosition(float xPct, float yPct, float scale) {
+            this.xPct = xPct;
+            this.yPct = yPct;
+            this.scale = scale;
+        }
+    }
+
+    public HudPosition getHudPos(String id, float defaultXPct, float defaultYPct, float defaultScale) {
+        if (hudLayout == null) {
+            hudLayout = new LinkedHashMap<>();
+        }
+        HudPosition pos = hudLayout.get(id);
+        if (pos == null) {
+            pos = new HudPosition(defaultXPct, defaultYPct, defaultScale);
+            hudLayout.put(id, pos);
+        }
+        if (pos.scale < 0.5f || pos.scale > 2.5f || Float.isNaN(pos.scale)) {
+            pos.scale = defaultScale;
+        }
+        if (Float.isNaN(pos.xPct)) pos.xPct = defaultXPct;
+        if (Float.isNaN(pos.yPct)) pos.yPct = defaultYPct;
+        return pos;
+    }
+
+    public void resetHudLayout() {
+        if (hudLayout == null) {
+            hudLayout = new LinkedHashMap<>();
+        } else {
+            hudLayout.clear();
+        }
+        save();
+    }
 
     public static class ModuleState {
         public boolean enabled;
@@ -70,6 +117,7 @@ public class KriticConfig {
                 if (loaded != null) {
                     if (loaded.modules == null) loaded.modules = new LinkedHashMap<>();
                     if (loaded.waypoints == null) loaded.waypoints = new ArrayList<>();
+                    if (loaded.hudLayout == null) loaded.hudLayout = new LinkedHashMap<>();
                     return loaded;
                 }
             } catch (IOException ignored) {

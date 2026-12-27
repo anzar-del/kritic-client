@@ -77,12 +77,12 @@ public class KriticClient implements ClientModInitializer {
 
             // Open Kritic Mod Menu (ClickGUI)
             while (openMenuKey.consumeClick()) {
-                client.gui.setScreen(new KriticClickGuiScreen(config, registry, KriticClickGuiScreen.Tab.MODULES));
+                client.gui.setScreen(new KriticClickGuiScreen(config, registry, hudOverlay, KriticClickGuiScreen.Tab.MODULES));
             }
 
             // Open Waypoint Manager tab directly
             while (openWaypointsKey.consumeClick()) {
-                client.gui.setScreen(new KriticClickGuiScreen(config, registry, KriticClickGuiScreen.Tab.WAYPOINTS));
+                client.gui.setScreen(new KriticClickGuiScreen(config, registry, hudOverlay, KriticClickGuiScreen.Tab.WAYPOINTS));
             }
 
             // Toggle Sprint
