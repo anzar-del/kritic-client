@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "kritic",
+  "version": "${version}",
+  "name": "Kritic Client",
+  "description": "Lightweight competitive PvP HUD, Waypoints, Toggle Sprint, Armor Status, and utility client mod for Minecraft.",
+  "authors": ["Kritic Team"],
+  "contact": {
+    "homepage": "https://kritic.gg"
+  },
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "gg.kritic.client.KriticClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "minecraft": "~${minecraft_version}",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "sodium": "*",
+    "lithium": "*",
+    "ferritecore": "*",
+    "entityculling": "*",
+    "immediatelyfast": "*"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "category.kritic": "Kritic Client",
+  "key.kritic.open_menu": "Open Mod Menu (ClickGUI)",
+  "key.kritic.open_waypoints": "Open Waypoint Manager",
+  "key.kritic.toggle_sprint": "Toggle Sprint",
+  "key.kritic.toggle_fullbright": "Toggle Fullbright",
+  "key.kritic.zoom": "Precision Zoom (Hold)",
+  "key.kritic.add_waypoint": "Add Waypoint Here",
+  "key.kritic.toggle_waypoints": "Toggle Waypoints"
+}
