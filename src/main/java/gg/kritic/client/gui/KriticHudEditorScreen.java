@@ -4,7 +4,7 @@ import gg.kritic.client.config.KriticConfig;
 import gg.kritic.client.hud.KriticHudOverlay;
 import gg.kritic.client.hud.KriticHudOverlay.HudBox;
 import gg.kritic.client.module.ModuleRegistry;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
@@ -12,8 +12,8 @@ import net.minecraft.network.chat.Component;
 import java.util.List;
 
 /**
- * In-game drag, resize, and magnetic snap HUD layout editor for Minecraft 1.21.11.
- * Uses GuiGraphics, Matrix3x2fStack, and MouseButtonEvent.
+ * In-game drag, resize, and magnetic snap HUD layout editor for Minecraft 26.2.
+ * Uses GuiGraphicsExtractor, Matrix3x2fStack, and MouseButtonEvent.
  */
 public class KriticHudEditorScreen extends Screen {
     private static final int BACKDROP = 0x5506080B;
@@ -60,7 +60,7 @@ public class KriticHudEditorScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         g.fill(0, 0, this.width, this.height, BACKDROP);
 
         // Optional alignment grid
@@ -112,15 +112,15 @@ public class KriticHudEditorScreen extends Screen {
                 int by = box.y >= 16 ? box.y - 14 : box.y + box.height + 4;
                 g.fill(bx, by, bx + bw, by + 12, 0xEE0B0D10);
                 drawOutline(g, bx, by, bw, 12, 0x664ADE80);
-                g.drawString(font, badge, bx + 4, by + 2, ACCENT, false);
+                g.text(font, badge, bx + 4, by + 2, ACCENT, false);
             }
         }
 
         renderToolbar(g, mouseX, mouseY);
-        super.render(g, mouseX, mouseY, partialTick);
+        super.extractRenderState(g, mouseX, mouseY, partialTick);
     }
 
-    private void renderToolbar(GuiGraphics g, int mouseX, int mouseY) {
+    private void renderToolbar(GuiGraphicsExtractor g, int mouseX, int mouseY) {
         int barW = Math.min(this.width - 16, 404);
         int barH = 26;
         int barX = (this.width - barW) / 2;
@@ -150,7 +150,7 @@ public class KriticHudEditorScreen extends Screen {
         x += 20;
 
         String pct = sel != null ? Math.round(sel.scale * 100) + "%" : "—";
-        g.drawString(font, pct, x + (34 - font.width(pct)) / 2, y + 5, sel != null ? ACCENT : MUTED, false);
+        g.text(font, pct, x + (34 - font.width(pct)) / 2, y + 5, sel != null ? ACCENT : MUTED, false);
         x += 36;
 
         drawBtn(g, x, y, 18, 18, "+", false, sel != null && hit(mouseX, mouseY, x, y, 18, 18));
@@ -163,7 +163,7 @@ public class KriticHudEditorScreen extends Screen {
         int doneW = 48;
         rightX -= doneW;
         g.fill(rightX, y, rightX + doneW, y + 18, hit(mouseX, mouseY, rightX, y, doneW, 18) ? 0xFF62E593 : ACCENT);
-        g.drawString(font, "Done", rightX + (doneW - font.width("Done")) / 2, y + 5, 0xFF07120A, false);
+        g.text(font, "Done", rightX + (doneW - font.width("Done")) / 2, y + 5, 0xFF07120A, false);
         rightX -= 4;
 
         // Reset button
@@ -173,7 +173,7 @@ public class KriticHudEditorScreen extends Screen {
 
         if (rightX - x > 70) {
             String hint = "Drag corner to resize";
-            g.drawString(font, hint, x + 2, y + 5, MUTED, false);
+            g.text(font, hint, x + 2, y + 5, MUTED, false);
         }
     }
 
@@ -416,7 +416,7 @@ public class KriticHudEditorScreen extends Screen {
     public void onClose() {
         config.save();
         if (this.minecraft != null) {
-            this.minecraft.setScreen(parent);
+            this.minecraft.gui.setScreen(parent);
         }
     }
 
@@ -425,16 +425,16 @@ public class KriticHudEditorScreen extends Screen {
         return false;
     }
 
-    private void drawBtn(GuiGraphics g, int x, int y, int w, int h, String label, boolean active, boolean hover) {
+    private void drawBtn(GuiGraphicsExtractor g, int x, int y, int w, int h, String label, boolean active, boolean hover) {
         int bg = active ? 0xFF1F3D29 : (hover ? BTN_HOVER : BTN_BG);
         int border = active ? ACCENT : BORDER;
         int fg = active ? ACCENT : TEXT;
         g.fill(x, y, x + w, y + h, bg);
         drawOutline(g, x, y, w, h, border);
-        g.drawString(font, label, x + (w - font.width(label)) / 2, y + (h - font.lineHeight) / 2 + 1, fg, false);
+        g.text(font, label, x + (w - font.width(label)) / 2, y + (h - font.lineHeight) / 2 + 1, fg, false);
     }
 
-    private void drawOutline(GuiGraphics g, int x, int y, int w, int h, int color) {
+    private void drawOutline(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
         g.fill(x, y, x + w, y + 1, color);
         g.fill(x, y + h - 1, x + w, y + h, color);
         g.fill(x, y, x + 1, y + h, color);

@@ -7,7 +7,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.core.BlockPos;
@@ -22,6 +22,9 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -38,13 +41,16 @@ import java.util.Map;
 import java.util.Optional;
 
 public class KriticHudOverlay implements HudElement {
-    private static final int BG_COLOR = 0xCC0B0D10;
-    private static final int ACCENT_COLOR = 0xFF4ADE80;
-    private static final int TEXT_COLOR = 0xFFF2F4F7;
-    private static final int MUTED_COLOR = 0xFF9AA4B2;
+    // Exact slate-blue translucent pill palette matching reference HUD
+    private static final int PILL_BG = 0xBC45505E;
+    private static final int PILL_BORDER = 0x26FFFFFF;
+    private static final int KEY_BG = 0xBC3C4654;
+    private static final int TEXT_COLOR = 0xFFFFFFFF;
+    private static final int MUTED_COLOR = 0xFFE2E8F0;
     private static final int WARN_COLOR = 0xFFFACC15;
     private static final int DANGER_COLOR = 0xFFF87171;
     private static final int TEAL_COLOR = 0xFF5EEAD4;
+    private static final int GOOD_COLOR = 0xFF4ADE80;
 
     private static final EquipmentSlot[] ARMOR_SLOTS = {
             EquipmentSlot.HEAD,
@@ -57,15 +63,18 @@ public class KriticHudOverlay implements HudElement {
     public static final String ID_PING = "ping";
     public static final String ID_CPS = "cps";
     public static final String ID_COORDS = "coords";
-    public static final String ID_SPRINT = "sprint";
-    public static final String ID_COMBO = "combo";
-    public static final String ID_POTIONS = "potions";
+    public static final String ID_FACING = "facing";
+    public static final String ID_BIOME = "biome";
     public static final String ID_COMPASS = "compass";
+    public static final String ID_MINIMAP = "minimap";
+    public static final String ID_POTIONS = "potions";
+    public static final String ID_HELD_ITEM = "held-item";
     public static final String ID_KEYSTROKES = "keystrokes";
     public static final String ID_ARMOR = "armor";
+    public static final String ID_SPRINT = "sprint";
+    public static final String ID_COMBO = "combo";
     public static final String ID_CLOCK = "clock";
     public static final String ID_RAM = "ram";
-    public static final String ID_BIOME = "biome";
     public static final String ID_SERVER_IP = "server-ip";
     public static final String ID_DAY = "day";
     public static final String ID_TOTEMS = "totems";
@@ -91,6 +100,14 @@ public class KriticHudOverlay implements HudElement {
     // Frame time smoothing state
     private long lastFrameNanos = System.nanoTime();
     private double smoothedFrameMs = 4.2;
+
+    // Live minimap cache (34x34 surface grid refreshed every ~180ms for zero FPS drop)
+    private static final int MAP_GRID = 34;
+    private final int[] mapColors = new int[MAP_GRID * MAP_GRID];
+    private long lastMapUpdateMs = 0L;
+    private int lastMapCenterX = Integer.MIN_VALUE;
+    private int lastMapCenterZ = Integer.MIN_VALUE;
+    private final BlockPos.MutableBlockPos mapProbePos = new BlockPos.MutableBlockPos();
 
     public static class HudBox {
         public final String id;
@@ -179,7 +196,7 @@ public class KriticHudOverlay implements HudElement {
     }
 
     @Override
-    public void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
+    public void extractRenderState(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
         long nowNanos = System.nanoTime();
         double dtMs = (nowNanos - lastFrameNanos) / 1_000_000.0;
         lastFrameNanos = nowNanos;
@@ -195,8 +212,7 @@ public class KriticHudOverlay implements HudElement {
             hasPrevCam = false;
             return;
         }
-        // Hide live duplicate draw while KriticHudEditorScreen is rendering its interactive copy
-        if (mc.screen instanceof gg.kritic.client.gui.KriticHudEditorScreen) {
+        if (mc.gui.screen() instanceof gg.kritic.client.gui.KriticHudEditorScreen) {
             return;
         }
 
@@ -209,23 +225,23 @@ public class KriticHudOverlay implements HudElement {
         float camPitch = mc.player.getViewXRot(tickDelta);
         double fov = mc.options.fov().get();
 
-        // 0) Lightweight velocity-reactive Motion Blur overlay (Sodium & Iris safe)
-        if (registry.isEnabled("motion-blur") && mc.screen == null) {
+        // 0) Enhanced velocity-reactive Motion Blur overlay (Sodium & Iris safe)
+        if (registry.isEnabled("motion-blur") && mc.gui.screen() == null) {
             renderMotionBlur(graphics, mc, screenWidth, screenHeight, camYaw, camPitch);
         } else {
-            smoothVelYaw *= 0.7f;
-            smoothVelPitch *= 0.7f;
+            smoothVelYaw *= 0.65f;
+            smoothVelPitch *= 0.65f;
             prevCamYaw = camYaw;
             prevCamPitch = camPitch;
             hasPrevCam = true;
         }
 
-        // 1) Global Waypoints (UNLIMITED distance: works at 10k, 50k, 500k+ blocks away!)
+        // 1) Per-server 3D Waypoints (unlimited distance)
         if (config.showWorldWaypoints && registry.isEnabled("waypoints") && !config.waypoints.isEmpty()) {
             renderWorldWaypoints(graphics, mc.font, mc, camPos, camYaw, camPitch, fov, screenWidth, screenHeight);
         }
 
-        // 2) TNT Fuse Timer over loaded primed TNT entities
+        // 2) TNT Fuse Timers
         if (registry.isEnabled("tnt-timer")) {
             renderTntTimers(graphics, mc.font, mc, camPos, camYaw, camPitch, fov, screenWidth, screenHeight);
         }
@@ -233,19 +249,19 @@ public class KriticHudOverlay implements HudElement {
         // 3) Draggable / resizable HUD modules
         renderAllModules(graphics, mc, screenWidth, screenHeight, camYaw, false);
 
-        // 4) Custom Crosshair Editor overlay (always centered)
+        // 4) Custom Crosshair Editor overlay
         if (registry.isEnabled("crosshair-editor")) {
             renderCustomCrosshair(graphics, screenWidth / 2, screenHeight / 2);
         }
     }
 
     /**
-     * Renders a smooth velocity-reactive directional blur veil & edge streaks scaled by
-     * camera turn speed, sprint speed, and the Motion Blur "strength" setting.
-     * Works safely alongside Sodium and Iris without custom shader crashes.
+     * Significantly boosted velocity-reactive motion blur streaks & trailing camera veil.
+     * Lower threshold (0.05f) and smooth exponential decay (0.80f) so default strength is
+     * clearly visible on everyday turns without requiring custom GLSL post-shaders.
      */
     private void renderMotionBlur(
-            GuiGraphics g,
+            GuiGraphicsExtractor g,
             Minecraft mc,
             int screenW,
             int screenH,
@@ -265,79 +281,95 @@ public class KriticHudOverlay implements HudElement {
         prevCamPitch = camPitch;
 
         KriticModule mb = registry.get("motion-blur");
-        float strengthPct = mb != null ? Math.max(5f, Math.min(80f, mb.getInt("strength", 25))) : 25f;
-        float strength = strengthPct / 80f; // 0.0625 .. 1.0
+        float strengthPct = mb != null ? Math.max(10f, Math.min(90f, mb.getInt("strength", 40))) : 40f;
+        float strength = strengthPct / 90f; // 0.11 .. 1.0
 
-        // Smooth velocity with buttery decay so blur trails naturally after flicks
-        smoothVelYaw = smoothVelYaw * 0.72f + Math.max(-28f, Math.min(28f, dYaw)) * 0.28f;
-        smoothVelPitch = smoothVelPitch * 0.72f + Math.max(-20f, Math.min(20f, dPitch)) * 0.28f;
+        // Responsive ramp-up with buttery trailing decay
+        smoothVelYaw = smoothVelYaw * 0.78f + Math.max(-36f, Math.min(36f, dYaw)) * 0.42f;
+        smoothVelPitch = smoothVelPitch * 0.78f + Math.max(-24f, Math.min(24f, dPitch)) * 0.42f;
 
         float turnMag = (float) Math.hypot(smoothVelYaw, smoothVelPitch);
         double moveSpeed = mc.player != null ? mc.player.getDeltaMovement().horizontalDistance() * 20.0 : 0.0;
-        float speedFactor = (float) Math.max(0.0, Math.min(1.0, (moveSpeed - 4.2) / 5.5));
+        float speedFactor = (float) Math.max(0.0, Math.min(1.0, (moveSpeed - 4.0) / 5.0));
 
-        if (turnMag < 0.15f && speedFactor < 0.05f) {
+        if (turnMag < 0.05f && speedFactor < 0.05f) {
             return;
         }
 
-        // Subtle global motion veil when turning quickly
-        float veilIntensity = Math.min(1f, (turnMag / 14f) * (0.45f + strength * 0.85f));
-        int veilAlpha = Math.round(veilIntensity * 34f * strength);
+        // Global atmospheric smear veil scaled strongly so even 30-40% is unmistakable
+        float veilIntensity = Math.min(1f, (turnMag / 9f) * (0.55f + strength * 0.85f));
+        int veilAlpha = Math.min(95, Math.round(veilIntensity * (22f + 56f * strength)));
         if (veilAlpha > 1) {
-            g.fill(0, 0, screenW, screenH, (veilAlpha << 24) | 0x00DCE6F2);
+            g.fill(0, 0, screenW, screenH, (veilAlpha << 24) | 0x00CBD5E1);
         }
 
-        // Horizontal directional edge streaks on yaw turns
+        // Multi-band feathered horizontal velocity streaks
         float absYaw = Math.abs(smoothVelYaw);
-        if (absYaw > 0.2f) {
-            float dirNorm = Math.min(1f, absYaw / 12f) * (0.5f + strength * 0.8f);
-            int maxBandW = Math.max(18, Math.round(screenW * (0.14f + 0.16f * strength)));
-            int bands = 7;
+        if (absYaw > 0.08f) {
+            float dirNorm = Math.min(1f, absYaw / 8.5f);
+            int maxBandW = Math.max(28, Math.round(screenW * (0.20f + 0.24f * strength)));
+            int bands = 10;
             boolean turningRight = smoothVelYaw > 0;
             for (int i = 0; i < bands; i++) {
                 float t = 1f - (i / (float) bands);
-                int alpha = Math.round(dirNorm * strength * t * 38f);
+                int alpha = Math.min(82, Math.round(dirNorm * (0.4f + 0.7f * strength) * t * 44f));
                 if (alpha <= 1) continue;
                 int bw = Math.round(maxBandW * t);
-                int color = (alpha << 24) | 0x00CBD5E1;
+                int trail = (alpha << 24) | 0x00E2E8F0;
+                int lead = ((alpha * 2 / 3) << 24) | 0x00FFFFFF;
                 if (turningRight) {
-                    g.fill(0, 0, bw, screenH, color);
-                    // Lighter leading edge smear
-                    g.fill(screenW - Math.max(6, bw / 2), 0, screenW, screenH, ((alpha / 2) << 24) | 0x00FFFFFF);
+                    g.fill(0, 0, bw, screenH, trail);
+                    g.fill(screenW - Math.max(10, bw / 2), 0, screenW, screenH, lead);
                 } else {
-                    g.fill(screenW - bw, 0, screenW, screenH, color);
-                    g.fill(0, 0, Math.max(6, bw / 2), screenH, ((alpha / 2) << 24) | 0x00FFFFFF);
+                    g.fill(screenW - bw, 0, screenW, screenH, trail);
+                    g.fill(0, 0, Math.max(10, bw / 2), screenH, lead);
+                }
+            }
+            // Subtle speedline streaks across screen during fast flicks
+            if (absYaw > 1.8f) {
+                int lineAlpha = Math.min(58, Math.round(dirNorm * strength * 42f));
+                int lineColor = (lineAlpha << 24) | 0x00F8FAFC;
+                int count = 6;
+                for (int i = 0; i < count; i++) {
+                    int ly = ((i * 2 + 1) * screenH) / (count * 2);
+                    int lh = 2;
+                    int lw = Math.round(screenW * (0.14f + 0.16f * strength) * (0.65f + (i % 2) * 0.35f));
+                    if (turningRight) {
+                        g.fill(0, ly, lw, ly + lh, lineColor);
+                    } else {
+                        g.fill(screenW - lw, ly, screenW, ly + lh, lineColor);
+                    }
                 }
             }
         }
 
-        // Vertical directional edge streaks on pitch turns
+        // Vertical pitch smear bands
         float absPitch = Math.abs(smoothVelPitch);
-        if (absPitch > 0.2f) {
-            float dirNorm = Math.min(1f, absPitch / 10f) * (0.5f + strength * 0.7f);
-            int maxBandH = Math.max(14, Math.round(screenH * (0.12f + 0.12f * strength)));
-            int bands = 5;
+        if (absPitch > 0.08f) {
+            float dirNorm = Math.min(1f, absPitch / 8f);
+            int maxBandH = Math.max(20, Math.round(screenH * (0.16f + 0.18f * strength)));
+            int bands = 6;
             boolean lookingDown = smoothVelPitch > 0;
             for (int i = 0; i < bands; i++) {
                 float t = 1f - (i / (float) bands);
-                int alpha = Math.round(dirNorm * strength * t * 32f);
+                int alpha = Math.min(68, Math.round(dirNorm * (0.4f + 0.65f * strength) * t * 38f));
                 if (alpha <= 1) continue;
                 int bh = Math.round(maxBandH * t);
-                int color = (alpha << 24) | 0x00CBD5E1;
+                int col = (alpha << 24) | 0x00CBD5E1;
                 if (lookingDown) {
-                    g.fill(0, 0, screenW, bh, color);
+                    g.fill(0, 0, screenW, bh, col);
                 } else {
-                    g.fill(0, screenH - bh, screenW, screenH, color);
+                    g.fill(0, screenH - bh, screenW, screenH, col);
                 }
             }
         }
 
-        // Subtle sprint peripheral motion vignette
+        // Sprint peripheral motion vignette
         if (speedFactor > 0.05f) {
-            int vigAlpha = Math.round(speedFactor * strength * 22f);
+            int vigAlpha = Math.min(48, Math.round(speedFactor * (0.35f + 0.65f * strength) * 34f));
             if (vigAlpha > 1) {
-                int w = Math.max(12, screenW / 12);
-                int h = Math.max(10, screenH / 14);
+                int w = Math.max(18, screenW / 10);
+                int h = Math.max(12, screenH / 12);
                 int c = (vigAlpha << 24) | 0x00E2E8F0;
                 g.fill(0, 0, w, screenH, c);
                 g.fill(screenW - w, 0, screenW, screenH, c);
@@ -347,7 +379,7 @@ public class KriticHudOverlay implements HudElement {
         }
     }
 
-    public void renderForEditor(GuiGraphics graphics, int screenWidth, int screenHeight) {
+    public void renderForEditor(GuiGraphicsExtractor graphics, int screenWidth, int screenHeight) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) {
             return;
@@ -356,7 +388,7 @@ public class KriticHudOverlay implements HudElement {
     }
 
     private void renderAllModules(
-            GuiGraphics graphics,
+            GuiGraphicsExtractor graphics,
             Minecraft mc,
             int screenWidth,
             int screenHeight,
@@ -368,81 +400,92 @@ public class KriticHudOverlay implements HudElement {
 
         KriticModule hudMod = registry.get("hud-suite");
         boolean hudOn = hudMod != null && hudMod.enabled;
+        BlockPos pos = mc.player.blockPosition();
 
-        // FPS
+        // === TOP-LEFT EXACT STACK ===
+        // 1) FPS: 317
         if (hudOn && hudMod.getBool("showFps", true)) {
-            String num = String.valueOf(editorMode ? Math.max(240, mc.getFps()) : mc.getFps());
-            String suffix = " FPS";
-            float bw = font.width(num + suffix) + 10;
-            float bh = 14;
-            HudBox box = placeBox(ID_FPS, "FPS", 0.015f, 0.02f, bw, bh, screenWidth, screenHeight);
-            graphics.pose().pushMatrix();
-            graphics.pose().translate(box.x, box.y);
-            graphics.pose().scale(box.scale, box.scale);
-            graphics.fill(0, 0, (int) bw, (int) bh, BG_COLOR);
-            graphics.drawString(font, num, 5, 3, ACCENT_COLOR, false);
-            graphics.drawString(font, suffix, 5 + font.width(num), 3, TEXT_COLOR, false);
-            graphics.pose().popMatrix();
+            int fpsVal = editorMode ? Math.max(240, mc.getFps()) : mc.getFps();
+            drawLabelPill(graphics, font, ID_FPS, "FPS", 0.008f, 0.012f, "FPS: " + fpsVal, TEXT_COLOR, screenWidth, screenHeight);
         }
 
-        // Ping
-        if (hudOn && hudMod.getBool("showPing", true)) {
-            String txt = (editorMode ? 18 : resolvePing(mc)) + " ms";
-            drawSimpleTextBox(graphics, font, ID_PING, "Ping", 0.015f, 0.075f, txt, TEXT_COLOR, screenWidth, screenHeight);
-        }
-
-        // CPS
+        // 2) CPS: 0 | 0
         if (hudOn && hudMod.getBool("showCps", true)) {
-            String txt = editorMode ? "12 · 9 CPS" : (leftClicks.size() + " · " + rightClicks.size() + " CPS");
-            drawSimpleTextBox(graphics, font, ID_CPS, "CPS", 0.015f, 0.13f, txt, TEXT_COLOR, screenWidth, screenHeight);
+            String txt = editorMode ? "CPS: 12 | 9" : ("CPS: " + leftClicks.size() + " | " + rightClicks.size());
+            drawLabelPill(graphics, font, ID_CPS, "CPS", 0.008f, 0.068f, txt, TEXT_COLOR, screenWidth, screenHeight);
         }
 
-        // Coords
+        // 3) XYZ: -1169 99 240
         if (hudOn && hudMod.getBool("showCoords", true)) {
-            BlockPos pos = mc.player.blockPosition();
-            String dir = mc.player.getDirection().getName().substring(0, 1).toUpperCase(Locale.ROOT);
-            String coords = "X: " + pos.getX() + " · Y: " + pos.getY() + " · Z: " + pos.getZ() + " (" + dir + ")";
-            drawSimpleTextBox(graphics, font, ID_COORDS, "Coords", 0.015f, 0.185f, coords, 0xFFE2E8F0, screenWidth, screenHeight);
+            String coords = "XYZ: " + pos.getX() + " " + pos.getY() + " " + pos.getZ();
+            drawLabelPill(graphics, font, ID_COORDS, "XYZ", 0.008f, 0.124f, coords, TEXT_COLOR, screenWidth, screenHeight);
         }
 
-        // Toggle Sprint status
-        if (registry.isEnabled("toggle-sprint")) {
-            KriticModule ts = registry.get("toggle-sprint");
-            boolean show = ts != null && ts.getBool("showStatus", true) && (editorMode || mc.player.isSprinting());
-            if (show) {
-                drawSimpleTextBox(graphics, font, ID_SPRINT, "Sprint", 0.015f, 0.24f, "Sprinting (Toggled)", ACCENT_COLOR, screenWidth, screenHeight);
-            }
+        // 4) Facing: SE 315°
+        if (hudOn && hudMod.getBool("showFacing", true)) {
+            float normYaw = ((camYaw % 360f) + 360f) % 360f;
+            String facing = facingLabel(normYaw) + " " + Math.round(normYaw) + "°";
+            drawLabelPill(graphics, font, ID_FACING, "Facing", 0.008f, 0.180f, "Facing: " + facing, TEXT_COLOR, screenWidth, screenHeight);
         }
 
-        // Combo & Reach
-        if (registry.isEnabled("combo-counter") && (editorMode || comboCount > 0)) {
-            String reachStr = editorMode
-                    ? "4 Combo · 2.84b"
-                    : String.format(Locale.US, "%d Combo · %.2fb", comboCount, lastReachBlocks);
-            drawSimpleTextBox(graphics, font, ID_COMBO, "Combo", 0.015f, 0.295f, reachStr, ACCENT_COLOR, screenWidth, screenHeight);
+        // 5) Biome: Cherry Grove
+        if (hudOn && hudMod.getBool("showBiome", true)) {
+            String biomeName = readBiomeName(mc, pos);
+            drawLabelPill(graphics, font, ID_BIOME, "Biome", 0.008f, 0.236f, "Biome: " + biomeName, TEXT_COLOR, screenWidth, screenHeight);
         }
 
-        // Potion Effects
-        if (registry.isEnabled("potion-effects")) {
-            renderPotionEffects(graphics, font, mc, screenWidth, screenHeight, editorMode);
-        }
-
-        // Direction Compass
+        // 6) Compact Direction Compass bar right underneath Biome (NE  E  SE  S  SW)
         if (registry.isEnabled("direction-hud")) {
             renderDirectionCompass(graphics, font, camYaw, screenWidth, screenHeight);
         }
 
-        // Keystrokes
+        // === TOP-RIGHT EXACT CLUSTER ===
+        // 7) Live Square Minimap (top-right corner with coords below)
+        if (registry.isEnabled("minimap")) {
+            renderMinimap(graphics, font, mc, pos, camYaw, screenWidth, screenHeight, editorMode);
+        }
+
+        // 8) Potion Effects card (directly left of minimap)
+        if (registry.isEnabled("potion-effects")) {
+            renderPotionEffects(graphics, font, mc, screenWidth, screenHeight, editorMode);
+        }
+
+        // 9) Held Item Count pill (directly below potions, beside minimap)
+        if (hudOn && hudMod.getBool("showHeldItem", true)) {
+            renderHeldItemPill(graphics, font, mc, screenWidth, screenHeight, editorMode);
+        }
+
+        // 10) Right-middle Keystrokes (W / A S D / LMB / RMB directly below minimap coords)
         if (hudOn && hudMod.getBool("showKeystrokes", true)) {
             renderKeystrokes(graphics, font, mc, screenWidth, screenHeight, editorMode);
         }
 
-        // Armor Status (with configurable slot gap!)
+        // 11) Right-bottom Armor + Held Tool durability column
         if (registry.isEnabled("armor-status")) {
             renderArmorStatus(graphics, font, mc, screenWidth, screenHeight, editorMode);
         }
 
-        // Clock & Session Timer
+        // === OPTIONAL EXTRA MODULES (only drawn when toggled ON in ClickGUI) ===
+        if (hudOn && hudMod.getBool("showPing", false)) {
+            String txt = (editorMode ? 18 : resolvePing(mc)) + " ms";
+            drawLabelPill(graphics, font, ID_PING, "Ping", 0.008f, 0.355f, txt, TEXT_COLOR, screenWidth, screenHeight);
+        }
+
+        if (registry.isEnabled("toggle-sprint")) {
+            KriticModule ts = registry.get("toggle-sprint");
+            boolean show = ts != null && ts.getBool("showStatus", false) && (editorMode || mc.player.isSprinting());
+            if (show) {
+                drawLabelPill(graphics, font, ID_SPRINT, "Sprint", 0.008f, 0.41f, "Sprinting (Toggled)", config.accentArgb(), screenWidth, screenHeight);
+            }
+        }
+
+        if (registry.isEnabled("combo-counter") && (editorMode || comboCount > 0)) {
+            String reachStr = editorMode
+                    ? "4 Combo · 2.84b"
+                    : String.format(Locale.US, "%d Combo · %.2fb", comboCount, lastReachBlocks);
+            drawLabelPill(graphics, font, ID_COMBO, "Combo", 0.008f, 0.465f, reachStr, GOOD_COLOR, screenWidth, screenHeight);
+        }
+
         if (registry.isEnabled("clock-hud")) {
             KriticModule clockMod = registry.get("clock-hud");
             boolean use24h = clockMod != null && clockMod.getBool("use24Hour", false);
@@ -459,12 +502,9 @@ public class KriticHudOverlay implements HudElement {
                         : String.format(Locale.US, "%d:%02d", mins, secs);
                 display = timeStr + " · " + sessionStr;
             }
-            drawSimpleTextBox(graphics, font, ID_CLOCK, "Clock", 0.015f, 0.92f, display, TEXT_COLOR, screenWidth, screenHeight);
+            drawLabelPill(graphics, font, ID_CLOCK, "Clock", 0.008f, 0.92f, display, TEXT_COLOR, screenWidth, screenHeight);
         }
 
-        // --- 12 Additional Built-in Modules ---
-
-        // 1. Memory / RAM Display
         if (registry.isEnabled("ram-hud")) {
             KriticModule ramMod = registry.get("ram-hud");
             boolean showPct = ramMod == null || ramMod.getBool("showPercent", true);
@@ -476,216 +516,268 @@ public class KriticHudOverlay implements HudElement {
                     ? "RAM: " + usedMb + "/" + maxMb + " MB (" + pct + "%)"
                     : "RAM: " + usedMb + " / " + maxMb + " MB";
             int col = pct >= 85 ? DANGER_COLOR : (pct >= 70 ? WARN_COLOR : TEXT_COLOR);
-            drawSimpleTextBox(graphics, font, ID_RAM, "RAM", 0.015f, 0.35f, txt, col, screenWidth, screenHeight);
+            drawLabelPill(graphics, font, ID_RAM, "RAM", 0.008f, 0.52f, txt, col, screenWidth, screenHeight);
         }
 
-        // 2. Biome Display
         if (registry.isEnabled("biome-hud")) {
-            String biomeName = "Plains";
-            if (mc.level != null) {
-                Holder<Biome> holder = mc.level.getBiome(mc.player.blockPosition());
-                Optional<ResourceKey<Biome>> key = holder.unwrapKey();
-                if (key.isPresent()) {
-                    biomeName = formatIdentifierName(key.get().identifier().getPath());
-                }
-            }
-            drawSimpleTextBox(graphics, font, ID_BIOME, "Biome", 0.015f, 0.62f, "Biome: " + biomeName, TEAL_COLOR, screenWidth, screenHeight);
+            String biomeName = readBiomeName(mc, pos);
+            drawLabelPill(graphics, font, ID_BIOME + "-extra", "Biome2", 0.008f, 0.575f, "Biome: " + biomeName, TEAL_COLOR, screenWidth, screenHeight);
         }
 
-        // 3. Server IP Display
         if (registry.isEnabled("server-ip-hud")) {
             ServerData server = mc.getCurrentServer();
             String addr = server != null ? server.ip : "Singleplayer";
-            drawSimpleTextBox(graphics, font, ID_SERVER_IP, "Server", 0.015f, 0.675f, addr, TEXT_COLOR, screenWidth, screenHeight);
+            drawLabelPill(graphics, font, ID_SERVER_IP, "Server", 0.008f, 0.63f, addr, TEXT_COLOR, screenWidth, screenHeight);
         }
 
-        // 4. Day Counter
         if (registry.isEnabled("day-counter")) {
-            long day = mc.level != null ? (Math.max(0L, mc.level.getDayTime()) / 24000L + 1L) : 1L;
-            drawSimpleTextBox(graphics, font, ID_DAY, "Day", 0.015f, 0.73f, "Day " + day, WARN_COLOR, screenWidth, screenHeight);
+            long day = mc.level != null ? (Math.max(0L, mc.level.getOverworldClockTime()) / 24000L + 1L) : 1L;
+            drawLabelPill(graphics, font, ID_DAY, "Day", 0.008f, 0.685f, "Day " + day, WARN_COLOR, screenWidth, screenHeight);
         }
 
-        // 5. Totem Counter
         if (registry.isEnabled("totem-counter")) {
             int count = editorMode ? 3 : countInventoryItem(mc, Items.TOTEM_OF_UNDYING);
             int col = count == 0 ? DANGER_COLOR : WARN_COLOR;
-            drawSimpleTextBox(graphics, font, ID_TOTEMS, "Totems", 0.84f, 0.40f, "Totems: " + count, col, screenWidth, screenHeight);
+            drawLabelPill(graphics, font, ID_TOTEMS, "Totems", 0.008f, 0.74f, "Totems: " + count, col, screenWidth, screenHeight);
         }
 
-        // 6. Ender Pearl Counter
         if (registry.isEnabled("pearl-counter")) {
             int count = editorMode ? 12 : countInventoryItem(mc, Items.ENDER_PEARL);
             int col = count == 0 ? DANGER_COLOR : TEAL_COLOR;
-            drawSimpleTextBox(graphics, font, ID_PEARLS, "Pearls", 0.84f, 0.455f, "Pearls: " + count, col, screenWidth, screenHeight);
+            drawLabelPill(graphics, font, ID_PEARLS, "Pearls", 0.008f, 0.795f, "Pearls: " + count, col, screenWidth, screenHeight);
         }
 
-        // 7. Speed Display (b/s)
         if (registry.isEnabled("speed-hud")) {
             double speed = editorMode ? 5.61 : mc.player.getDeltaMovement().horizontalDistance() * 20.0;
             String txt = String.format(Locale.US, "%.2f b/s", speed);
-            drawSimpleTextBox(graphics, font, ID_SPEED, "Speed", 0.84f, 0.51f, txt, ACCENT_COLOR, screenWidth, screenHeight);
+            drawLabelPill(graphics, font, ID_SPEED, "Speed", 0.008f, 0.85f, txt, GOOD_COLOR, screenWidth, screenHeight);
         }
 
-        // 8. Entity Counter
         if (registry.isEnabled("entity-counter")) {
             int count = 0;
             if (mc.level != null) {
                 count = mc.level.getEntities(mc.player, mc.player.getBoundingBox().inflate(64.0)).size();
             }
             if (editorMode && count == 0) count = 24;
-            drawSimpleTextBox(graphics, font, ID_ENTITIES, "Entities", 0.84f, 0.345f, "Entities: " + count, TEXT_COLOR, screenWidth, screenHeight);
+            drawLabelPill(graphics, font, ID_ENTITIES, "Entities", 0.16f, 0.012f, "Entities: " + count, TEXT_COLOR, screenWidth, screenHeight);
         }
 
-        // 9. Frame Time (ms)
         if (registry.isEnabled("frame-time-hud")) {
-            String txt = String.format(Locale.US, "%.1f ms frame", editorMode ? 4.2 : smoothedFrameMs);
-            int col = smoothedFrameMs > 16.6 ? WARN_COLOR : ACCENT_COLOR;
-            drawSimpleTextBox(graphics, font, ID_FRAMETIME, "FrameTime", 0.015f, 0.785f, txt, col, screenWidth, screenHeight);
+            String txt = String.format(Locale.US, "%.1f ms", editorMode ? 4.2 : smoothedFrameMs);
+            int col = smoothedFrameMs > 16.6 ? WARN_COLOR : GOOD_COLOR;
+            drawLabelPill(graphics, font, ID_FRAMETIME, "FrameTime", 0.16f, 0.068f, txt, col, screenWidth, screenHeight);
         }
 
-        // 10. Saturation & Food
         if (registry.isEnabled("saturation-hud")) {
             int food = mc.player.getFoodData().getFoodLevel();
             float sat = mc.player.getFoodData().getSaturationLevel();
             String txt = String.format(Locale.US, "Food: %d · Sat: %.1f", food, sat);
-            drawSimpleTextBox(graphics, font, ID_SATURATION, "Food/Sat", 0.015f, 0.84f, txt, WARN_COLOR, screenWidth, screenHeight);
+            drawLabelPill(graphics, font, ID_SATURATION, "Food/Sat", 0.16f, 0.124f, txt, WARN_COLOR, screenWidth, screenHeight);
         }
 
-        // 11. Light Level HUD
         if (registry.isEnabled("light-level-hud")) {
-            int light = mc.level != null ? mc.level.getMaxLocalRawBrightness(mc.player.blockPosition()) : 15;
-            int col = light == 0 ? DANGER_COLOR : (light < 8 ? WARN_COLOR : ACCENT_COLOR);
+            int light = mc.level != null ? mc.level.getMaxLocalRawBrightness(pos) : 15;
+            int col = light == 0 ? DANGER_COLOR : (light < 8 ? WARN_COLOR : GOOD_COLOR);
             String warn = light == 0 ? " (Spawn!)" : "";
-            drawSimpleTextBox(graphics, font, ID_LIGHT, "Light", 0.84f, 0.565f, "Light: " + light + warn, col, screenWidth, screenHeight);
+            drawLabelPill(graphics, font, ID_LIGHT, "Light", 0.16f, 0.180f, "Light: " + light + warn, col, screenWidth, screenHeight);
         }
 
-        // 12. Target Info HUD
         if (registry.isEnabled("target-hud")) {
             if (mc.crosshairPickEntity instanceof LivingEntity living) {
                 String name = living.getDisplayName().getString();
                 int hp = Math.round(Math.max(0f, living.getHealth()));
                 int maxHp = Math.max(1, Math.round(living.getMaxHealth()));
                 float ratio = Math.max(0f, Math.min(1f, hp / (float) maxHp));
-                int col = ratio < 0.3f ? DANGER_COLOR : (ratio < 0.65f ? WARN_COLOR : ACCENT_COLOR);
-                drawSimpleTextBox(graphics, font, ID_TARGET, "Target", 0.42f, 0.62f, name + " · " + hp + "/" + maxHp + " HP", col, screenWidth, screenHeight);
+                int col = ratio < 0.3f ? DANGER_COLOR : (ratio < 0.65f ? WARN_COLOR : GOOD_COLOR);
+                drawLabelPill(graphics, font, ID_TARGET, "Target", 0.42f, 0.62f, name + " · " + hp + "/" + maxHp + " HP", col, screenWidth, screenHeight);
             } else if (editorMode) {
-                drawSimpleTextBox(graphics, font, ID_TARGET, "Target", 0.42f, 0.62f, "Zombie · 14/20 HP", ACCENT_COLOR, screenWidth, screenHeight);
+                drawLabelPill(graphics, font, ID_TARGET, "Target", 0.42f, 0.62f, "Zombie · 14/20 HP", GOOD_COLOR, screenWidth, screenHeight);
             }
         }
     }
 
-    private int countInventoryItem(Minecraft mc, Item item) {
-        if (mc.player == null) return 0;
-        int total = 0;
-        int size = mc.player.getInventory().getContainerSize();
-        for (int i = 0; i < size; i++) {
-            ItemStack stack = mc.player.getInventory().getItem(i);
-            if (!stack.isEmpty() && stack.is(item)) {
-                total += stack.getCount();
-            }
+    private String readBiomeName(Minecraft mc, BlockPos pos) {
+        if (mc.level == null) return "Plains";
+        Holder<Biome> holder = mc.level.getBiome(pos);
+        Optional<ResourceKey<Biome>> key = holder.unwrapKey();
+        if (key.isPresent()) {
+            return formatIdentifierName(key.get().identifier().getPath());
         }
-        return total;
+        return "Plains";
     }
 
-    private String formatIdentifierName(String path) {
-        if (path == null || path.isEmpty()) return "Unknown";
-        String[] parts = path.split("_");
-        StringBuilder sb = new StringBuilder();
-        for (String p : parts) {
-            if (p.isEmpty()) continue;
-            if (!sb.isEmpty()) sb.append(' ');
-            sb.append(Character.toUpperCase(p.charAt(0)));
-            if (p.length() > 1) sb.append(p.substring(1).toLowerCase(Locale.ROOT));
-        }
-        return sb.isEmpty() ? "Unknown" : sb.toString();
+    private String facingLabel(float normYaw) {
+        // Minecraft yaw: 0=S, 90=W, 180=N, 270=E
+        int sector = Math.round(normYaw / 45f) % 8;
+        String[] dirs = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
+        return dirs[sector];
     }
 
-    private HudBox placeBox(
-            String id,
-            String label,
-            float defXPct,
-            float defYPct,
-            float baseW,
-            float baseH,
-            int screenW,
-            int screenH
-    ) {
-        KriticConfig.HudPosition pos = config.getHudPos(id, defXPct, defYPct, 1.0f);
-        float scale = Math.max(0.5f, Math.min(2.5f, pos.scale));
-        int scaledW = Math.round(baseW * scale);
-        int scaledH = Math.round(baseH * scale);
-        int x = Math.round(pos.xPct * screenW);
-        int y = Math.round(pos.yPct * screenH);
-        x = Math.max(0, Math.min(Math.max(0, screenW - scaledW), x));
-        y = Math.max(0, Math.min(Math.max(0, screenH - scaledH), y));
-        HudBox box = new HudBox(id, label, x, y, baseW, baseH, scale);
-        lastBoxes.put(id, box);
-        return box;
-    }
-
-    private void drawSimpleTextBox(
-            GuiGraphics graphics,
+    /**
+     * Exact square live surface minimap (top-right corner) matching reference HUD.
+     */
+    private void renderMinimap(
+            GuiGraphicsExtractor g,
             Font font,
-            String id,
-            String label,
-            float defXPct,
-            float defYPct,
-            String text,
-            int color,
+            Minecraft mc,
+            BlockPos playerPos,
+            float camYaw,
             int screenW,
-            int screenH
+            int screenH,
+            boolean editorMode
     ) {
-        float bw = font.width(text) + 10;
-        float bh = 14;
-        HudBox box = placeBox(id, label, defXPct, defYPct, bw, bh, screenW, screenH);
-        graphics.pose().pushMatrix();
-        graphics.pose().translate(box.x, box.y);
-        graphics.pose().scale(box.scale, box.scale);
-        graphics.fill(0, 0, (int) bw, (int) bh, BG_COLOR);
-        graphics.drawString(font, text, 5, 3, color, false);
-        graphics.pose().popMatrix();
+        KriticModule mod = registry.get("minimap");
+        boolean showCoords = mod == null || mod.getBool("showCoords", true);
+        boolean showNorth = mod == null || mod.getBool("showNorth", true);
+        int zoom = mod != null ? Math.max(1, Math.min(4, mod.getInt("zoom", 2))) : 2; // blocks per cell
+
+        int mapPx = MAP_GRID * 2; // 68x68 crisp square
+        float totalH = mapPx + (showCoords ? 11 : 0);
+        HudBox box = placeBox(ID_MINIMAP, "Minimap", 0.992f - (mapPx / (float) Math.max(1, screenW)), 0.012f, mapPx, totalH, screenW, screenH);
+
+        updateMinimapCache(mc, playerPos.getX(), playerPos.getZ(), zoom, editorMode);
+
+        g.pose().pushMatrix();
+        g.pose().translate(box.x, box.y);
+        g.pose().scale(box.scale, box.scale);
+
+        // Outer soft border frame
+        g.fill(-1, -1, mapPx + 1, mapPx + 1, 0xAA242C36);
+
+        for (int gz = 0; gz < MAP_GRID; gz++) {
+            for (int gx = 0; gx < MAP_GRID; gx++) {
+                int col = mapColors[gz * MAP_GRID + gx];
+                g.fill(gx * 2, gz * 2, gx * 2 + 2, gz * 2 + 2, col);
+            }
+        }
+
+        // North marker inside top center
+        if (showNorth) {
+            g.text(font, "N", mapPx / 2 - font.width("N") / 2, 2, 0xFFFFFFFF, true);
+        }
+
+        // Player directional white arrow at center
+        int cx = mapPx / 2;
+        int cy = mapPx / 2;
+        double rad = Math.toRadians(camYaw);
+        double fx = -Math.sin(rad);
+        double fz = Math.cos(rad);
+        int tx = cx + (int) Math.round(fx * 4.5);
+        int tz = cy + (int) Math.round(fz * 4.5);
+        g.fill(cx - 1, cy - 1, cx + 2, cy + 2, 0xFFFFFFFF);
+        g.fill(tx - 1, tz - 1, tx + 1, tz + 1, 0xFFFFFFFF);
+        g.fill(cx + (int) Math.round(fx * 2.5), cy + (int) Math.round(fz * 2.5),
+                cx + (int) Math.round(fx * 2.5) + 1, cy + (int) Math.round(fz * 2.5) + 1, 0xFFFFFFFF);
+
+        // Coordinates directly underneath map
+        if (showCoords) {
+            String coordStr = playerPos.getX() + " " + playerPos.getZ();
+            g.text(font, coordStr, mapPx / 2 - font.width(coordStr) / 2, mapPx + 2, 0xFFF1F5F9, true);
+        }
+
+        g.pose().popMatrix();
     }
 
-    private void renderDirectionCompass(GuiGraphics graphics, Font font, float yawDeg, int screenWidth, int screenHeight) {
-        KriticModule mod = registry.get("direction-hud");
-        boolean showDeg = mod == null || mod.getBool("showDegrees", true);
+    private void updateMinimapCache(Minecraft mc, int centerX, int centerZ, int step, boolean editorMode) {
+        long now = System.currentTimeMillis();
+        if (now - lastMapUpdateMs < 180L && centerX == lastMapCenterX && centerZ == lastMapCenterZ) {
+            return;
+        }
+        lastMapUpdateMs = now;
+        lastMapCenterX = centerX;
+        lastMapCenterZ = centerZ;
 
-        float barW = 180f;
-        float barH = showDeg ? 26f : 16f;
-        HudBox box = placeBox(ID_COMPASS, "Compass", 0.36f, 0.02f, barW, barH, screenWidth, screenHeight);
+        if (mc.level == null) {
+            for (int i = 0; i < mapColors.length; i++) {
+                mapColors[i] = 0xFF3E6B2E;
+            }
+            return;
+        }
+
+        int half = MAP_GRID / 2;
+        int[] heights = new int[MAP_GRID * MAP_GRID];
+
+        for (int gz = 0; gz < MAP_GRID; gz++) {
+            int wz = centerZ + (gz - half) * step;
+            for (int gx = 0; gx < MAP_GRID; gx++) {
+                int wx = centerX + (gx - half) * step;
+                int idx = gz * MAP_GRID + gx;
+
+                if (!mc.level.hasChunk(wx >> 4, wz >> 4)) {
+                    mapColors[idx] = editorMode ? ((gx + gz) % 3 == 0 ? 0xFF5D923A : 0xFF4F8232) : 0xFF28303B;
+                    heights[idx] = 64;
+                    continue;
+                }
+
+                int topY = mc.level.getHeight(Heightmap.Types.WORLD_SURFACE, wx, wz);
+                int sampleY = topY - 1;
+                if (sampleY < -64) sampleY = -64;
+                heights[idx] = sampleY;
+
+                mapProbePos.set(wx, sampleY, wz);
+                BlockState state = mc.level.getBlockState(mapProbePos);
+                MapColor mcCol = state.getMapColor(mc.level, mapProbePos);
+                int rgb = (mcCol != null && mcCol.col != 0) ? mcCol.col : 0x4E7F2F;
+
+                // Subtle topographic shading based on north neighbor
+                float shade = 1.0f;
+                if (gz > 0) {
+                    int diff = sampleY - heights[(gz - 1) * MAP_GRID + gx];
+                    if (diff > 0) shade = 1.12f;
+                    else if (diff < 0) shade = 0.86f;
+                }
+
+                int r = Math.min(255, Math.max(0, Math.round(((rgb >> 16) & 0xFF) * shade)));
+                int g = Math.min(255, Math.max(0, Math.round(((rgb >> 8) & 0xFF) * shade)));
+                int b = Math.min(255, Math.max(0, Math.round((rgb & 0xFF) * shade)));
+                mapColors[idx] = 0xFF000000 | (r << 16) | (g << 8) | b;
+            }
+        }
+    }
+
+    private void renderDirectionCompass(GuiGraphicsExtractor graphics, Font font, float yawDeg, int screenWidth, int screenHeight) {
+        KriticModule mod = registry.get("direction-hud");
+        boolean showDeg = mod != null && mod.getBool("showDegrees", false);
+
+        float barW = 136f;
+        float barH = showDeg ? 24f : 14f;
+        HudBox box = placeBox(ID_COMPASS, "Compass", 0.008f, 0.292f, barW, barH, screenWidth, screenHeight);
 
         graphics.pose().pushMatrix();
         graphics.pose().translate(box.x, box.y);
         graphics.pose().scale(box.scale, box.scale);
 
         int iw = (int) barW;
-        graphics.fill(0, 0, iw, 14, BG_COLOR);
-        graphics.fill(0, 14, iw, 15, 0x33FFFFFF);
+        drawStyledBox(graphics, 0, 0, iw, 13, PILL_BG, PILL_BORDER);
 
         float normalized = ((yawDeg % 360f) + 360f) % 360f;
         String[] dirs = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
         for (int i = 0; i < dirs.length; i++) {
             float dirYaw = i * 45f;
             float diff = wrapDegrees(dirYaw - normalized);
-            if (Math.abs(diff) <= 85f) {
-                int x = iw / 2 + Math.round((diff / 85f) * (iw / 2f - 10));
+            if (Math.abs(diff) <= 95f) {
+                int x = iw / 2 + Math.round((diff / 95f) * (iw / 2f - 10));
                 String lbl = dirs[i];
-                int col = lbl.equals("N") ? ACCENT_COLOR : (lbl.length() == 1 ? TEXT_COLOR : MUTED_COLOR);
-                graphics.drawString(font, lbl, x - font.width(lbl) / 2, 3, col, false);
+                int col = lbl.equals("N") ? 0xFFFCA5A5 : TEXT_COLOR;
+                graphics.text(font, lbl, x - font.width(lbl) / 2, 3, col, true);
             }
         }
 
-        graphics.fill(iw / 2, 0, iw / 2 + 1, 3, ACCENT_COLOR);
+        // Small center tick marker
+        graphics.fill(iw / 2, 0, iw / 2 + 1, 2, TEXT_COLOR);
 
         if (showDeg) {
             String degText = Math.round(normalized) + "°";
-            graphics.drawString(font, degText, iw / 2 - font.width(degText) / 2, 17, MUTED_COLOR, false);
+            graphics.text(font, degText, iw / 2 - font.width(degText) / 2, 15, MUTED_COLOR, true);
         }
         graphics.pose().popMatrix();
     }
 
+    /**
+     * Single translucent slate-blue Potion Effects panel to the left of the minimap.
+     */
     private void renderPotionEffects(
-            GuiGraphics graphics,
+            GuiGraphicsExtractor graphics,
             Font font,
             Minecraft mc,
             int screenWidth,
@@ -696,85 +788,152 @@ public class KriticHudOverlay implements HudElement {
         KriticModule mod = registry.get("potion-effects");
         boolean compact = mod != null && mod.getBool("compact", false);
 
-        List<String> lines = new ArrayList<>();
-        List<Integer> colors = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        List<String> times = new ArrayList<>();
+        List<Integer> tCols = new ArrayList<>();
+        List<Integer> dotCols = new ArrayList<>();
 
         if (effects.isEmpty()) {
             if (!editorMode) return;
-            lines.add(compact ? "Speed 1:42" : "Speed II · 1:42");
-            colors.add(TEXT_COLOR);
-            lines.add(compact ? "FireRe 3:10" : "Fire Res · 3:10");
-            colors.add(TEXT_COLOR);
+            names.add(compact ? "Speed" : "Speed II");
+            times.add("∞");
+            tCols.add(TEXT_COLOR);
+            dotCols.add(0xFF7DD3FC);
+            names.add("Strength");
+            times.add("∞");
+            tCols.add(TEXT_COLOR);
+            dotCols.add(0xFFFCA5A5);
+            names.add(compact ? "FireRes" : "Fire Resistance");
+            times.add("∞");
+            tCols.add(TEXT_COLOR);
+            dotCols.add(0xFFFDBA74);
         } else {
             for (MobEffectInstance effect : effects) {
                 int totalSec = Math.max(0, effect.getDuration() / 20);
                 String time = effect.isInfiniteDuration() ? "∞" : String.format(Locale.US, "%d:%02d", totalSec / 60, totalSec % 60);
-                String name = effect.getEffect().value().getDisplayName().getString();
+                String base = effect.getEffect().value().getDisplayName().getString();
                 int amp = effect.getAmplifier();
-                String label = compact
-                        ? (name.length() > 6 ? name.substring(0, 6) : name) + " " + time
-                        : name + (amp > 0 ? " " + (amp + 1) : "") + " · " + time;
-                lines.add(label);
-                colors.add(totalSec <= 10 && !effect.isInfiniteDuration() ? DANGER_COLOR : TEXT_COLOR);
+                String nm = compact
+                        ? (base.length() > 8 ? base.substring(0, 8) : base)
+                        : base + (amp > 0 ? " " + roman(amp + 1) : "");
+                names.add(nm);
+                times.add(time);
+                tCols.add(totalSec <= 10 && !effect.isInfiniteDuration() ? DANGER_COLOR : MUTED_COLOR);
+                dotCols.add(0xFF000000 | (effect.getEffect().value().getColor() & 0x00FFFFFF));
             }
         }
 
-        float maxW = 0;
-        for (String line : lines) {
-            maxW = Math.max(maxW, font.width(line) + 10);
+        int maxNameW = 0;
+        int maxTimeW = 0;
+        for (int i = 0; i < names.size(); i++) {
+            maxNameW = Math.max(maxNameW, font.width(names.get(i)));
+            maxTimeW = Math.max(maxTimeW, font.width(times.get(i)));
         }
-        float totalH = lines.size() * 15 - 1;
-        HudBox box = placeBox(ID_POTIONS, "Potions", 0.015f, 0.42f, maxW, totalH, screenWidth, screenHeight);
+        float boxW = 18 + maxNameW + 14 + maxTimeW + 8;
+        float boxH = names.size() * 11 + 8;
+        float defX = Math.max(0.55f, (screenWidth - 78 - boxW) / Math.max(1f, screenWidth));
+        HudBox box = placeBox(ID_POTIONS, "Potions", defX, 0.012f, boxW, boxH, screenWidth, screenHeight);
 
         graphics.pose().pushMatrix();
         graphics.pose().translate(box.x, box.y);
         graphics.pose().scale(box.scale, box.scale);
 
-        int y = 0;
-        for (int i = 0; i < lines.size(); i++) {
-            String txt = lines.get(i);
-            int w = font.width(txt) + 10;
-            graphics.fill(0, y, w, y + 14, BG_COLOR);
-            graphics.drawString(font, txt, 5, y + 3, colors.get(i), false);
-            y += 15;
+        drawStyledBox(graphics, 0, 0, (int) boxW, (int) boxH, PILL_BG, PILL_BORDER);
+
+        for (int i = 0; i < names.size(); i++) {
+            int ry = 5 + i * 11;
+            // Small crisp color badge representing effect icon
+            graphics.fill(6, ry + 1, 12, ry + 7, dotCols.get(i));
+            graphics.fill(7, ry + 2, 11, ry + 6, (0xAA << 24) | (dotCols.get(i) & 0x00FFFFFF));
+            graphics.text(font, names.get(i), 16, ry, TEXT_COLOR, true);
+            String tm = times.get(i);
+            graphics.text(font, tm, (int) boxW - 6 - font.width(tm), ry, tCols.get(i), true);
         }
         graphics.pose().popMatrix();
     }
 
-    private void renderKeystrokes(
-            GuiGraphics graphics,
+    /**
+     * Compact Held Item Count pill right below Potions (matches [diamond sword] 1 in reference HUD).
+     */
+    private void renderHeldItemPill(
+            GuiGraphicsExtractor graphics,
             Font font,
             Minecraft mc,
             int screenWidth,
             int screenHeight,
             boolean editorMode
     ) {
-        int size = 18;
-        int gap = 2;
-        float bw = size * 3 + gap * 2;
-        float bh = (size + gap) * 2 + 12;
-        HudBox box = placeBox(ID_KEYSTROKES, "Keystrokes", 0.86f, 0.025f, bw, bh, screenWidth, screenHeight);
+        ItemStack stack = mc.player.getMainHandItem();
+        if (stack.isEmpty() && !editorMode) {
+            return;
+        }
+        String countTxt = stack.isEmpty() ? "1" : String.valueOf(stack.getCount());
+        float bw = 28 + font.width(countTxt) + 4;
+        float bh = 22;
+        float defX = Math.max(0.65f, (screenWidth - 78 - bw) / Math.max(1f, screenWidth));
+        HudBox box = placeBox(ID_HELD_ITEM, "HeldItem", defX, 0.142f, bw, bh, screenWidth, screenHeight);
 
         graphics.pose().pushMatrix();
         graphics.pose().translate(box.x, box.y);
         graphics.pose().scale(box.scale, box.scale);
 
-        boolean wDown = editorMode || mc.options.keyUp.isDown();
-        drawKeyCap(graphics, font, "W", size + gap, 0, size, wDown);
-        drawKeyCap(graphics, font, "A", 0, size + gap, size, mc.options.keyLeft.isDown());
-        drawKeyCap(graphics, font, "S", size + gap, size + gap, size, mc.options.keyDown.isDown());
-        drawKeyCap(graphics, font, "D", (size + gap) * 2, size + gap, size, mc.options.keyRight.isDown());
+        drawStyledBox(graphics, 0, 0, (int) bw, (int) bh, PILL_BG, PILL_BORDER);
+        if (!stack.isEmpty()) {
+            graphics.item(stack, 4, 3);
+        } else {
+            graphics.item(new ItemStack(Items.DIAMOND_SWORD), 4, 3);
+        }
+        graphics.text(font, countTxt, 24, 7, TEXT_COLOR, true);
 
-        int spaceW = size * 3 + gap * 2;
-        int spaceY = (size + gap) * 2;
-        boolean jumpDown = mc.options.keyJump.isDown();
-        graphics.fill(0, spaceY, spaceW, spaceY + 12, jumpDown ? ACCENT_COLOR : BG_COLOR);
-        graphics.fill(12, spaceY + 5, spaceW - 12, spaceY + 7, jumpDown ? 0xFF07120A : TEXT_COLOR);
         graphics.pose().popMatrix();
     }
 
+    /**
+     * Right-middle Keystrokes matching reference HUD: W / A S D / LMB 0 CPS / RMB 0 CPS.
+     */
+    private void renderKeystrokes(
+            GuiGraphicsExtractor graphics,
+            Font font,
+            Minecraft mc,
+            int screenWidth,
+            int screenHeight,
+            boolean editorMode
+    ) {
+        int keyS = 18;
+        int gap = 2;
+        float bw = keyS * 3 + gap * 2; // 58px
+        float bh = (keyS + gap) * 2 + 19; // 59px
+        float defX = Math.max(0.75f, (screenWidth - bw - 6) / Math.max(1f, screenWidth));
+        HudBox box = placeBox(ID_KEYSTROKES, "Keystrokes", defX, 0.25f, bw, bh, screenWidth, screenHeight);
+
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(box.x, box.y);
+        graphics.pose().scale(box.scale, box.scale);
+
+        int accent = config.accentArgb();
+        boolean wDown = mc.options.keyUp.isDown();
+        drawKeyCap(graphics, font, "W", keyS + gap, 0, keyS, keyS, wDown, accent);
+        drawKeyCap(graphics, font, "A", 0, keyS + gap, keyS, keyS, mc.options.keyLeft.isDown(), accent);
+        drawKeyCap(graphics, font, "S", keyS + gap, keyS + gap, keyS, keyS, mc.options.keyDown.isDown(), accent);
+        drawKeyCap(graphics, font, "D", (keyS + gap) * 2, keyS + gap, keyS, keyS, mc.options.keyRight.isDown(), accent);
+
+        int mouseY = (keyS + gap) * 2;
+        int mouseW = ((int) bw - gap) / 2;
+        int lCps = editorMode ? 12 : leftClicks.size();
+        int rCps = editorMode ? 8 : rightClicks.size();
+        drawMouseCap(graphics, font, "LMB", lCps + " CPS", 0, mouseY, mouseW, 19, mc.options.keyAttack.isDown(), accent);
+        drawMouseCap(graphics, font, "RMB", rCps + " CPS", mouseW + gap, mouseY, (int) bw - mouseW - gap, 19, mc.options.keyUse.isDown(), accent);
+
+        graphics.pose().popMatrix();
+    }
+
+    /**
+     * Armor + Held Tool durability column.
+     * Supports switching between Numbers & Percentage, Icon-Left / Numbers-Left,
+     * optional background pill, optional durability bar, and configurable slot gap!
+     */
     private void renderArmorStatus(
-            GuiGraphics graphics,
+            GuiGraphicsExtractor graphics,
             Font font,
             Minecraft mc,
             int screenWidth,
@@ -782,15 +941,24 @@ public class KriticHudOverlay implements HudElement {
             boolean editorMode
     ) {
         KriticModule mod = registry.get("armor-status");
-        boolean showBar = mod == null || mod.getBool("showBar", true);
         boolean showPct = mod != null && mod.getBool("showPercent", false);
-        int slotGap = mod != null ? Math.max(0, Math.min(12, mod.getInt("gap", 4))) : 4;
+        boolean showHeld = mod == null || mod.getBool("showHeld", true);
+        boolean numbersLeft = mod != null && mod.getBool("numbersLeft", false);
+        boolean showBg = mod == null || mod.getBool("showBg", true);
+        boolean showBar = mod != null && mod.getBool("showBar", false);
+        int slotGap = mod != null ? Math.max(0, Math.min(10, mod.getInt("gap", 2))) : 2;
 
         List<ItemStack> stacks = new ArrayList<>();
         for (EquipmentSlot slot : ARMOR_SLOTS) {
             ItemStack stack = mc.player.getItemBySlot(slot);
-            if (!stack.isEmpty() && stack.isDamageableItem()) {
+            if (!stack.isEmpty()) {
                 stacks.add(stack);
+            }
+        }
+        if (showHeld) {
+            ItemStack hand = mc.player.getMainHandItem();
+            if (!hand.isEmpty() && hand.isDamageableItem()) {
+                stacks.add(hand);
             }
         }
 
@@ -798,74 +966,93 @@ public class KriticHudOverlay implements HudElement {
             return;
         }
 
-        int cardH = 22;
-        int count = stacks.isEmpty() ? 4 : stacks.size();
-        int maxTextW = 54;
-        if (stacks.isEmpty()) {
-            maxTextW = Math.max(maxTextW, font.width(showPct ? "92%" : "363 / 407"));
+        // Preview stacks for HUD editor when empty
+        boolean usePreview = stacks.isEmpty();
+        int count = usePreview ? 5 : stacks.size();
+
+        List<String> labels = new ArrayList<>();
+        List<Float> ratios = new ArrayList<>();
+        if (usePreview) {
+            int[] cur = {363, 528, 495, 429, 1561};
+            int[] max = {407, 592, 555, 481, 1561};
+            for (int i = 0; i < 5; i++) {
+                float r = cur[i] / (float) max[i];
+                ratios.add(r);
+                labels.add(showPct ? Math.round(r * 100f) + "%" : String.valueOf(cur[i]));
+            }
+            stacks.add(new ItemStack(Items.DIAMOND_HELMET));
+            stacks.add(new ItemStack(Items.DIAMOND_CHESTPLATE));
+            stacks.add(new ItemStack(Items.DIAMOND_LEGGINGS));
+            stacks.add(new ItemStack(Items.DIAMOND_BOOTS));
+            stacks.add(new ItemStack(Items.DIAMOND_SWORD));
         } else {
             for (ItemStack stack : stacks) {
-                int max = stack.getMaxDamage();
-                int rem = max - stack.getDamageValue();
-                String text = showPct ? Math.round((rem * 100f) / max) + "%" : rem + " / " + max;
-                maxTextW = Math.max(maxTextW, font.width(text));
+                if (stack.isDamageableItem() && stack.getMaxDamage() > 0) {
+                    int max = stack.getMaxDamage();
+                    int rem = Math.max(0, max - stack.getDamageValue());
+                    float r = Math.max(0f, Math.min(1f, rem / (float) max));
+                    ratios.add(r);
+                    labels.add(showPct ? Math.round(r * 100f) + "%" : String.valueOf(rem));
+                } else {
+                    ratios.add(1.0f);
+                    labels.add(stack.getCount() > 1 ? String.valueOf(stack.getCount()) : "");
+                }
             }
         }
 
-        float panelW = 28 + maxTextW + 10;
-        float panelH = count * cardH + Math.max(0, count - 1) * slotGap;
-        HudBox box = placeBox(ID_ARMOR, "Armor", 0.82f, 0.64f, panelW, panelH, screenWidth, screenHeight);
+        int maxTextW = 24;
+        for (String s : labels) {
+            maxTextW = Math.max(maxTextW, font.width(s));
+        }
+
+        int rowH = showBar ? 20 : 17;
+        int padX = showBg ? 5 : 2;
+        int padY = showBg ? 4 : 1;
+        float panelW = padX * 2 + 18 + 4 + maxTextW;
+        float panelH = padY * 2 + count * rowH + Math.max(0, count - 1) * slotGap;
+
+        float defX = Math.max(0.75f, (screenWidth - panelW - 6) / Math.max(1f, screenWidth));
+        HudBox box = placeBox(ID_ARMOR, "Armor", defX, 0.56f, panelW, panelH, screenWidth, screenHeight);
 
         graphics.pose().pushMatrix();
         graphics.pose().translate(box.x, box.y);
         graphics.pose().scale(box.scale, box.scale);
 
-        int y = 0;
-        if (stacks.isEmpty()) {
-            // Editor preview when no armor is equipped — individual spaced cards!
-            String[] labels = {"Helm", "Chest", "Legs", "Boots"};
-            int[] cur = {363, 540, 512, 468};
-            int[] max = {407, 592, 555, 481};
-            for (int i = 0; i < 4; i++) {
-                float ratio = (float) cur[i] / max[i];
-                int col = ratio >= 0.92f ? ACCENT_COLOR : TEAL_COLOR;
-                String text = showPct ? Math.round(ratio * 100f) + "%" : cur[i] + " / " + max[i];
-                drawRoundedBorderBox(graphics, 0, y, (int) panelW, cardH, BG_COLOR, 0x2EFFFFFF);
-                graphics.fill(5, y + 3, 21, y + 19, 0x335EEAD4);
-                graphics.drawString(font, labels[i].substring(0, 1), 10, y + 7, TEAL_COLOR, false);
-                graphics.drawString(font, text, 26, y + (showBar ? 3 : 7), col, false);
-                if (showBar) {
-                    graphics.fill(26, y + 15, 26 + maxTextW, y + 17, 0x33FFFFFF);
-                    graphics.fill(26, y + 15, 26 + Math.round(maxTextW * ratio), y + 17, col);
-                }
-                y += cardH + slotGap;
-            }
-        } else {
-            for (ItemStack stack : stacks) {
-                int max = stack.getMaxDamage();
-                int rem = max - stack.getDamageValue();
-                float ratio = Math.max(0f, Math.min(1f, (float) rem / max));
-                int valColor = ratio < 0.2f ? DANGER_COLOR : (ratio >= 0.92f ? ACCENT_COLOR : TEXT_COLOR);
-                int barColor = ratio < 0.2f ? DANGER_COLOR : (ratio >= 0.92f ? ACCENT_COLOR : TEAL_COLOR);
+        if (showBg) {
+            drawStyledBox(graphics, 0, 0, (int) panelW, (int) panelH, PILL_BG, PILL_BORDER);
+        }
 
-                String text = showPct ? Math.round(ratio * 100f) + "%" : rem + " / " + max;
-                drawRoundedBorderBox(graphics, 0, y, (int) panelW, cardH, BG_COLOR, 0x2EFFFFFF);
-                graphics.renderItem(stack, 5, y + 3);
-                graphics.drawString(font, text, 26, y + (showBar ? 3 : 7), valColor, false);
+        int y = padY;
+        for (int i = 0; i < stacks.size(); i++) {
+            ItemStack stack = stacks.get(i);
+            String txt = labels.get(i);
+            float ratio = ratios.get(i);
+            int valColor = ratio < 0.18f ? DANGER_COLOR : (ratio < 0.40f ? WARN_COLOR : TEXT_COLOR);
 
-                if (showBar) {
-                    graphics.fill(26, y + 15, 26 + maxTextW, y + 17, 0x33FFFFFF);
-                    graphics.fill(26, y + 15, 26 + Math.round(maxTextW * ratio), y + 17, barColor);
-                }
-                y += cardH + slotGap;
+            if (numbersLeft) {
+                int tx = padX + maxTextW - font.width(txt);
+                graphics.text(font, txt, tx, y + 4, valColor, true);
+                graphics.item(stack, padX + maxTextW + 5, y);
+            } else {
+                graphics.item(stack, padX, y);
+                graphics.text(font, txt, padX + 20, y + 4, valColor, true);
             }
+
+            if (showBar && stack.isDamageableItem()) {
+                int bx = numbersLeft ? padX : padX + 20;
+                int bw = maxTextW;
+                int barCol = ratio < 0.2f ? DANGER_COLOR : (ratio < 0.5f ? WARN_COLOR : GOOD_COLOR);
+                graphics.fill(bx, y + 15, bx + bw, y + 17, 0x44000000);
+                graphics.fill(bx, y + 15, bx + Math.round(bw * ratio), y + 17, barCol);
+            }
+            y += rowH + slotGap;
         }
 
         graphics.pose().popMatrix();
     }
 
     private void renderWorldWaypoints(
-            GuiGraphics graphics,
+            GuiGraphicsExtractor graphics,
             Font font,
             Minecraft mc,
             Vec3 camPos,
@@ -881,9 +1068,10 @@ public class KriticHudOverlay implements HudElement {
         boolean showPin = wpMod == null || wpMod.getBool("showPin", true);
 
         String currentDim = mc.level.dimension().identifier().toString();
+        String serverKey = KriticConfig.currentServerKey(mc);
 
         for (KriticConfig.Waypoint wp : config.waypoints) {
-            if (!wp.enabled || !currentDim.equals(wp.dimension)) {
+            if (!wp.enabled || !currentDim.equals(wp.dimension) || !wp.matchesServer(serverKey)) {
                 continue;
             }
 
@@ -918,26 +1106,24 @@ public class KriticHudOverlay implements HudElement {
             drawX = Math.max(4, Math.min(screenWidth - boxW - 4, drawX));
             drawY = Math.max(4, Math.min(screenHeight - boxH - 12, drawY));
 
-            drawRoundedBorderBox(graphics, drawX, drawY, boxW, boxH, BG_COLOR, borderArgb);
+            drawStyledBox(graphics, drawX, drawY, boxW, boxH, 0xCC11161F, borderArgb);
 
             int tx = drawX + padX;
             int ty = drawY + 4;
-            graphics.drawString(font, nameText, tx, ty, accentArgb, false);
+            graphics.text(font, nameText, tx, ty, accentArgb, true);
             tx += font.width(nameText);
-            graphics.drawString(font, sep, tx, ty, 0xFFCBD5E1, false);
+            graphics.text(font, sep, tx, ty, 0xFFCBD5E1, true);
             tx += font.width(sep);
-            graphics.drawString(font, distText, tx, ty, TEXT_COLOR, false);
+            graphics.text(font, distText, tx, ty, TEXT_COLOR, true);
 
             if (showPin) {
-                int pinX = drawX + boxW / 2;
-                int pinY = drawY + boxH + 5;
-                drawDiamondPin(graphics, pinX, pinY, accentArgb);
+                drawDiamondPin(graphics, drawX + boxW / 2, drawY + boxH + 5, accentArgb);
             }
         }
     }
 
     private void renderTntTimers(
-            GuiGraphics graphics,
+            GuiGraphicsExtractor graphics,
             Font font,
             Minecraft mc,
             Vec3 camPos,
@@ -970,16 +1156,16 @@ public class KriticHudOverlay implements HudElement {
             String label = decimals
                     ? String.format(Locale.US, "%.2fs", seconds)
                     : String.format(Locale.US, "%ds", (int) Math.ceil(seconds));
-            int color = seconds < 1.2 ? DANGER_COLOR : seconds < 2.5 ? WARN_COLOR : ACCENT_COLOR;
+            int color = seconds < 1.2 ? DANGER_COLOR : seconds < 2.5 ? WARN_COLOR : GOOD_COLOR;
             int w = font.width(label) + 8;
             int x = Math.round(proj.screenX - w / 2f);
             int y = Math.round(proj.screenY - 14);
-            drawRoundedBorderBox(graphics, x, y, w, 13, BG_COLOR, (color & 0x00FFFFFF) | 0x99000000);
-            graphics.drawString(font, label, x + 4, y + 3, color, false);
+            drawStyledBox(graphics, x, y, w, 13, 0xCC11161F, (color & 0x00FFFFFF) | 0x99000000);
+            graphics.text(font, label, x + 4, y + 3, color, true);
         }
     }
 
-    private void renderCustomCrosshair(GuiGraphics graphics, int cx, int cy) {
+    private void renderCustomCrosshair(GuiGraphicsExtractor graphics, int cx, int cy) {
         KriticModule mod = registry.get("crosshair-editor");
         int gap = mod != null ? mod.getInt("gap", 2) : 2;
         int len = mod != null ? mod.getInt("length", 4) : 4;
@@ -996,24 +1182,148 @@ public class KriticHudOverlay implements HudElement {
         }
     }
 
-    private void drawKeyCap(GuiGraphics graphics, Font font, String label, int x, int y, int size, boolean pressed) {
-        graphics.fill(x, y, x + size, y + size, pressed ? ACCENT_COLOR : BG_COLOR);
-        int textX = x + (size - font.width(label)) / 2;
-        int textY = y + (size - font.lineHeight) / 2 + 1;
-        graphics.drawString(font, label, textX, textY, pressed ? 0xFF07120A : TEXT_COLOR, false);
+    private void drawLabelPill(
+            GuiGraphicsExtractor graphics,
+            Font font,
+            String id,
+            String label,
+            float defXPct,
+            float defYPct,
+            String text,
+            int color,
+            int screenW,
+            int screenH
+    ) {
+        float bw = font.width(text) + 10;
+        float bh = 14;
+        HudBox box = placeBox(id, label, defXPct, defYPct, bw, bh, screenW, screenH);
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(box.x, box.y);
+        graphics.pose().scale(box.scale, box.scale);
+        drawStyledBox(graphics, 0, 0, (int) bw, (int) bh, PILL_BG, PILL_BORDER);
+        graphics.text(font, text, 5, 3, color, true);
+        graphics.pose().popMatrix();
     }
 
-    private void drawRoundedBorderBox(GuiGraphics g, int x, int y, int w, int h, int bg, int border) {
-        g.fill(x + 1, y, x + w - 1, y + h, bg);
-        g.fill(x, y + 1, x + 1, y + h - 1, bg);
-        g.fill(x + w - 1, y + 1, x + w, y + h - 1, bg);
-        g.fill(x + 1, y, x + w - 1, y + 1, border);
-        g.fill(x + 1, y + h - 1, x + w - 1, y + h, border);
-        g.fill(x, y + 1, x + 1, y + h - 1, border);
-        g.fill(x + w - 1, y + 1, x + w, y + h - 1, border);
+    private void drawKeyCap(GuiGraphicsExtractor graphics, Font font, String label, int x, int y, int w, int h, boolean pressed, int accent) {
+        int bg = pressed ? accent : KEY_BG;
+        drawStyledBox(graphics, x, y, w, h, bg, PILL_BORDER);
+        int textX = x + (w - font.width(label)) / 2;
+        int textY = y + (h - font.lineHeight) / 2 + 1;
+        graphics.text(font, label, textX, textY, 0xFFFFFFFF, !pressed);
     }
 
-    private void drawDiamondPin(GuiGraphics g, int cx, int cy, int color) {
+    private void drawMouseCap(GuiGraphicsExtractor graphics, Font font, String label, String sub, int x, int y, int w, int h, boolean pressed, int accent) {
+        int bg = pressed ? accent : KEY_BG;
+        drawStyledBox(graphics, x, y, w, h, bg, PILL_BORDER);
+        graphics.text(font, label, x + (w - font.width(label)) / 2, y + 3, 0xFFFFFFFF, !pressed);
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(x + w / 2f, y + 12f);
+        graphics.pose().scale(0.66f, 0.66f);
+        graphics.text(font, sub, -font.width(sub) / 2, 0, 0xFFE2E8F0, !pressed);
+        graphics.pose().popMatrix();
+    }
+
+    private void drawStyledBox(GuiGraphicsExtractor g, int x, int y, int w, int h, int bg, int border) {
+        String style = config.boxStyle == null ? "rounded" : config.boxStyle;
+        if ("square".equals(style)) {
+            g.fill(x, y, x + w, y + h, bg);
+            if ((border >>> 24) > 0) {
+                g.fill(x, y, x + w, y + 1, border);
+                g.fill(x, y + h - 1, x + w, y + h, border);
+                g.fill(x, y, x + 1, y + h, border);
+                g.fill(x + w - 1, y, x + w, y + h, border);
+            }
+        } else if ("rounded-square".equals(style)) {
+            g.fill(x + 1, y, x + w - 1, y + h, bg);
+            g.fill(x, y + 1, x + 1, y + h - 1, bg);
+            g.fill(x + w - 1, y + 1, x + w, y + h - 1, bg);
+            if ((border >>> 24) > 0) {
+                g.fill(x + 1, y, x + w - 1, y + 1, border);
+                g.fill(x + 1, y + h - 1, x + w - 1, y + h, border);
+                g.fill(x, y + 1, x + 1, y + h - 1, border);
+                g.fill(x + w - 1, y + 1, x + w, y + h - 1, border);
+            }
+        } else {
+            // Smooth rounded pill silhouette matching reference HUD
+            if (w >= 6 && h >= 6) {
+                g.fill(x + 2, y, x + w - 2, y + h, bg);
+                g.fill(x + 1, y + 1, x + 2, y + h - 1, bg);
+                g.fill(x + w - 2, y + 1, x + w - 1, y + h - 1, bg);
+                g.fill(x, y + 2, x + 1, y + h - 2, bg);
+                g.fill(x + w - 1, y + 2, x + w, y + h - 2, bg);
+                if ((border >>> 24) > 0) {
+                    g.fill(x + 2, y, x + w - 2, y + 1, border);
+                    g.fill(x + 2, y + h - 1, x + w - 2, y + h, border);
+                    g.fill(x, y + 2, x + 1, y + h - 2, border);
+                    g.fill(x + w - 1, y + 2, x + w, y + h - 2, border);
+                }
+            } else {
+                g.fill(x, y, x + w, y + h, bg);
+            }
+        }
+    }
+
+    private HudBox placeBox(
+            String id,
+            String label,
+            float defXPct,
+            float defYPct,
+            float baseW,
+            float baseH,
+            int screenW,
+            int screenH
+    ) {
+        KriticConfig.HudPosition pos = config.getHudPos(id, defXPct, defYPct, 1.0f);
+        float scale = Math.max(0.5f, Math.min(2.5f, pos.scale));
+        int scaledW = Math.round(baseW * scale);
+        int scaledH = Math.round(baseH * scale);
+        int x = Math.round(pos.xPct * screenW);
+        int y = Math.round(pos.yPct * screenH);
+        x = Math.max(0, Math.min(Math.max(0, screenW - scaledW), x));
+        y = Math.max(0, Math.min(Math.max(0, screenH - scaledH), y));
+        HudBox box = new HudBox(id, label, x, y, baseW, baseH, scale);
+        lastBoxes.put(id, box);
+        return box;
+    }
+
+    private int countInventoryItem(Minecraft mc, Item item) {
+        if (mc.player == null) return 0;
+        int total = 0;
+        int size = mc.player.getInventory().getContainerSize();
+        for (int i = 0; i < size; i++) {
+            ItemStack stack = mc.player.getInventory().getItem(i);
+            if (!stack.isEmpty() && stack.is(item)) {
+                total += stack.getCount();
+            }
+        }
+        return total;
+    }
+
+    private String formatIdentifierName(String path) {
+        if (path == null || path.isEmpty()) return "Unknown";
+        String[] parts = path.split("_");
+        StringBuilder sb = new StringBuilder();
+        for (String p : parts) {
+            if (p.isEmpty()) continue;
+            if (!sb.isEmpty()) sb.append(' ');
+            sb.append(Character.toUpperCase(p.charAt(0)));
+            if (p.length() > 1) sb.append(p.substring(1).toLowerCase(Locale.ROOT));
+        }
+        return sb.isEmpty() ? "Unknown" : sb.toString();
+    }
+
+    private String roman(int n) {
+        return switch (n) {
+            case 2 -> "II";
+            case 3 -> "III";
+            case 4 -> "IV";
+            case 5 -> "V";
+            default -> String.valueOf(n);
+        };
+    }
+
+    private void drawDiamondPin(GuiGraphicsExtractor g, int cx, int cy, int color) {
         g.fill(cx, cy - 3, cx + 1, cy + 4, color);
         g.fill(cx - 1, cy - 2, cx + 2, cy + 3, color);
         g.fill(cx - 2, cy - 1, cx + 3, cy + 2, color);
@@ -1033,4 +1343,3 @@ public class KriticHudOverlay implements HudElement {
         return value;
     }
 }
-

@@ -4,17 +4,19 @@ import com.mojang.blaze3d.platform.InputConstants;
 import gg.kritic.client.config.KriticConfig;
 import gg.kritic.client.gui.KriticClickGuiScreen;
 import gg.kritic.client.gui.KriticPauseScreen;
+import gg.kritic.client.gui.KriticTitleScreen;
 import gg.kritic.client.hud.KriticHudOverlay;
 import gg.kritic.client.module.KriticModule;
 import gg.kritic.client.module.ModuleRegistry;
 import gg.kritic.client.update.KriticAutoUpdater;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -48,19 +50,19 @@ public class KriticClient implements ClientModInitializer {
         hudOverlay = new KriticHudOverlay(config, registry);
         KriticAutoUpdater.checkAsync(config, false);
 
-        openMenuKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+        openMenuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.kritic.open_menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, KRITIC_CATEGORY));
-        openWaypointsKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+        openWaypointsKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.kritic.open_waypoints", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M, KRITIC_CATEGORY));
-        toggleSprintKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+        toggleSprintKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.kritic.toggle_sprint", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_I, KRITIC_CATEGORY));
-        toggleFullbrightKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+        toggleFullbrightKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.kritic.toggle_fullbright", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G, KRITIC_CATEGORY));
-        zoomKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+        zoomKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.kritic.zoom", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_C, KRITIC_CATEGORY));
-        addWaypointKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+        addWaypointKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.kritic.add_waypoint", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_B, KRITIC_CATEGORY));
-        toggleWaypointsKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+        toggleWaypointsKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.kritic.toggle_waypoints", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_N, KRITIC_CATEGORY));
 
         HudElementRegistry.attachElementBefore(
@@ -70,34 +72,41 @@ public class KriticClient implements ClientModInitializer {
         );
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            // Custom Kritic Opening / Home Screen (must run before player == null check)
+            if (config.customTitleScreen && client.gui.screen() instanceof TitleScreen) {
+                client.gui.setScreen(new KriticTitleScreen(config, registry, hudOverlay));
+                return;
+            }
+
             if (client.player == null || client.level == null) {
                 return;
             }
 
             // Custom Kritic Pause Menu (no Store button)
-            if (config.customPauseMenu && client.screen instanceof PauseScreen pauseScreen) {
-                client.setScreen(new KriticPauseScreen(config, registry, hudOverlay, pauseScreen));
+            if (config.customPauseMenu && client.gui.screen() instanceof PauseScreen pauseScreen) {
+                client.gui.setScreen(new KriticPauseScreen(config, registry, hudOverlay, pauseScreen));
                 return;
             }
 
             // Notify player once when an auto-update finishes downloading
             if (KriticAutoUpdater.consumeUpdateReadyNotification()) {
-                client.player.displayClientMessage(Component.literal("Kritic Client updated (" + KriticAutoUpdater.getPendingVersionLabel() + ") — restart Minecraft to apply!"), true);
+                client.player.sendOverlayMessage(
+                        Component.literal("Kritic Client updated (" + KriticAutoUpdater.getPendingVersionLabel() + ") — restart Minecraft to apply!"));
             }
 
             // Track live CPS + combo/reach while playing
-            if (client.screen == null) {
+            if (client.gui.screen() == null) {
                 hudOverlay.tickClicks(client);
             }
 
             // Open Kritic Mod Menu (ClickGUI)
             while (openMenuKey.consumeClick()) {
-                client.setScreen(new KriticClickGuiScreen(config, registry, hudOverlay, KriticClickGuiScreen.Tab.MODULES));
+                client.gui.setScreen(new KriticClickGuiScreen(config, registry, hudOverlay, KriticClickGuiScreen.Tab.MODULES));
             }
 
             // Open Waypoint Manager tab directly
             while (openWaypointsKey.consumeClick()) {
-                client.setScreen(new KriticClickGuiScreen(config, registry, hudOverlay, KriticClickGuiScreen.Tab.WAYPOINTS));
+                client.gui.setScreen(new KriticClickGuiScreen(config, registry, hudOverlay, KriticClickGuiScreen.Tab.WAYPOINTS));
             }
 
             // Toggle Sprint
@@ -106,7 +115,8 @@ public class KriticClient implements ClientModInitializer {
                 if (ts != null) {
                     ts.enabled = !ts.enabled;
                     registry.saveToConfig(config);
-                    client.player.displayClientMessage(Component.literal("Toggle Sprint: " + (ts.enabled ? "ON" : "OFF")), true);
+                    client.player.sendOverlayMessage(
+                            Component.literal("Toggle Sprint: " + (ts.enabled ? "ON" : "OFF")));
                 }
             }
 
@@ -118,30 +128,35 @@ public class KriticClient implements ClientModInitializer {
                     int boost = fb.getInt("gamma", 12);
                     client.options.gamma().set(fb.enabled ? (double) boost : 1.0);
                     registry.saveToConfig(config);
-                    client.player.displayClientMessage(Component.literal("Fullbright: " + (fb.enabled ? "ON" : "OFF")), true);
+                    client.player.sendOverlayMessage(
+                            Component.literal("Fullbright: " + (fb.enabled ? "ON" : "OFF")));
                 }
             }
 
-            // Quick-add global Waypoint at current coordinates
+            // Quick-add per-server Waypoint at current coordinates
             while (addWaypointKey.consumeClick()) {
                 BlockPos pos = client.player.blockPosition();
                 String dim = client.level.dimension().identifier().toString();
-                String name = "Point " + (config.waypoints.size() + 1);
-                config.waypoints.add(new KriticConfig.Waypoint(name, dim, pos.getX(), pos.getY(), pos.getZ(), "#4ADE80"));
+                String serverKey = KriticConfig.currentServerKey(client);
+                long serverCount = config.waypoints.stream().filter(w -> w.matchesServer(serverKey)).count();
+                String name = "Point " + (serverCount + 1);
+                config.waypoints.add(new KriticConfig.Waypoint(name, dim, serverKey, pos.getX(), pos.getY(), pos.getZ(), config.themeColorHex));
                 config.save();
-                client.player.displayClientMessage(Component.literal("Saved waypoint " + name + " (" + pos.getX() + ", " + pos.getY() + ", " + pos.getZ() + ")"), true);
+                client.player.sendOverlayMessage(
+                        Component.literal("Saved waypoint " + name + " (" + pos.getX() + ", " + pos.getY() + ", " + pos.getZ() + ")"));
             }
 
             // Toggle global Waypoints visibility
             while (toggleWaypointsKey.consumeClick()) {
                 config.showWorldWaypoints = !config.showWorldWaypoints;
                 config.save();
-                client.player.displayClientMessage(Component.literal("Waypoints: " + (config.showWorldWaypoints ? "SHOWN" : "HIDDEN")), true);
+                client.player.sendOverlayMessage(
+                        Component.literal("Waypoints: " + (config.showWorldWaypoints ? "SHOWN" : "HIDDEN")));
             }
 
             // Apply persistent Toggle Sprint
             if (registry.isEnabled("toggle-sprint")
-                    && client.screen == null
+                    && client.gui.screen() == null
                     && client.options.keyUp.isDown()
                     && !client.player.isShiftKeyDown()) {
                 client.player.setSprinting(true);
@@ -158,7 +173,7 @@ public class KriticClient implements ClientModInitializer {
 
             // Precision Zoom (hold C)
             KriticModule zoomMod = registry.get("smooth-zoom");
-            boolean zoomActive = zoomMod != null && zoomMod.enabled && zoomKey.isDown() && client.screen == null;
+            boolean zoomActive = zoomMod != null && zoomMod.enabled && zoomKey.isDown() && client.gui.screen() == null;
             if (zoomActive) {
                 if (savedFovBeforeZoom == null) {
                     savedFovBeforeZoom = client.options.fov().get();

@@ -14,142 +14,192 @@ public class ModuleRegistry {
     private final Map<String, KriticModule> modules = new LinkedHashMap<>();
 
     public ModuleRegistry() {
-        // --- Rendering (9) ---
-        register(new KriticModule("sodium-pipeline", "Modern Chunk Renderer", Category.RENDERING,
-                "Multi-threaded chunk meshing and zero-allocation vertex buffers (pairs with Sodium).", true, false, false));
-        register(new KriticModule("entity-culling", "Async Entity Culling", Category.RENDERING,
-                "Skips occluded players, chests, and armor stands off-screen (pairs with EntityCulling).", true, false, false));
-        register(new KriticModule("immediate-batch", "Immediate Draw Batching", Category.RENDERING,
-                "Batches GUI quads, text, and particles to lower draw overhead (pairs with ImmediatelyFast).", true, false, false));
-        register(new KriticModule("iris-shaders", "Shader Pipeline Support", Category.RENDERING,
-                "Compatibility profile for Complementary, BSL, and Photon shaderpacks (pairs with Iris).", false, false, false));
+        // --- Core HUD (Exact Match to Reference Layout) ---
+        register(new KriticModule("hud-suite", "HUD Telemetry", Category.HUD,
+                "Clean slate pills for FPS, CPS, XYZ coordinates, Facing direction, Biome, and Keystrokes.", true, false, true)
+                .addBool("showFps", "FPS Counter", true)
+                .addBool("showCps", "CPS Tracker", true)
+                .addBool("showCoords", "XYZ Coordinates", true)
+                .addBool("showFacing", "Facing Angle", true)
+                .addBool("showBiome", "Biome Label", true)
+                .addBool("showKeystrokes", "Keystrokes", true)
+                .addBool("showHeldItem", "Held Item Pill", true)
+                .addBool("showPing", "Ping Display", false));
+
+        register(new KriticModule("minimap", "Minimap", Category.HUD,
+                "Live square surface terrain minimap with north indicator, player arrow, and coordinates.", true, true, true)
+                .addBool("showCoords", "Show Coords Below", true)
+                .addBool("showNorth", "Show N Marker", true)
+                .addInt("zoom", "Map Zoom (radius)", 2, 1, 4));
+
+        register(new KriticModule("direction-hud", "Direction Bar", Category.HUD,
+                "Compact cardinal compass bar (NE · E · SE · S · SW) with live yaw tracking.", true, false, true)
+                .addBool("showDegrees", "Show Degrees", false));
+
+        register(new KriticModule("armor-status", "Armor Status", Category.HUD,
+                "Shows equipped armor pieces and held tool durability with numbers or percentage.", true, false, true)
+                .addBool("showPercent", "Show % Instead", false)
+                .addBool("showHeld", "Include Held Tool", true)
+                .addBool("numbersLeft", "Numbers On Left", false)
+                .addBool("showBg", "Show Background", true)
+                .addBool("showBar", "Durability Bar", false)
+                .addInt("gap", "Slot Gap (px)", 2, 0, 10));
+
+        register(new KriticModule("potion-effects", "Effect Timer", Category.HUD,
+                "Translucent status effects panel with icons, amplifiers, and durations.", true, false, true)
+                .addBool("compact", "Compact Layout", false));
+
+        register(new KriticModule("smooth-zoom", "Zoom", Category.HUD,
+                "Silky smooth spyglass camera zoom while holding C.", true, false, true)
+                .addInt("zoomFov", "Target FOV", 24, 10, 50));
+
+        register(new KriticModule("waypoints", "Waypoints", Category.HUD,
+                "Per-server 3D-projected waypoint pins visible from any distance.", true, true, true)
+                .addBool("showOffscreen", "Clamp Off-Screen", true)
+                .addBool("useKm", "Format >1km as km", false)
+                .addBool("showPin", "Diamond Marker", true));
+
+        // --- Rendering ---
+        register(new KriticModule("motion-blur", "Motion Blur", Category.RENDERING,
+                "Velocity-reactive directional motion blur streaks and camera smear (Sodium/Iris safe).", false, true, true)
+                .addInt("strength", "Blur Strength %", 40, 10, 90));
+
         register(new KriticModule("fullbright", "Fullbright", Category.RENDERING,
                 "Raises cave and night gamma uniformly for crisp visibility.", true, false, true)
                 .addInt("gamma", "Gamma Boost", 12, 2, 16));
+
+        register(new KriticModule("sodium-pipeline", "Chunk Engine", Category.RENDERING,
+                "Multi-threaded chunk meshing and zero-allocation buffers (pairs with Sodium).", true, false, false));
+
+        register(new KriticModule("entity-culling", "Entity Culling", Category.RENDERING,
+                "Skips occluded players, chests, and armor stands off-screen.", true, false, false));
+
+        register(new KriticModule("immediate-batch", "Draw Batching", Category.RENDERING,
+                "Batches GUI quads, text, and particles to reduce draw calls.", true, false, false));
+
+        register(new KriticModule("iris-shaders", "Shader Support", Category.RENDERING,
+                "Compatibility profile for Complementary, BSL, and Photon shaderpacks.", false, false, false));
+
         register(new KriticModule("time-changer", "Time Changer", Category.RENDERING,
-                "Lock client sky brightness preset for duel clarity or recording.", false, true, true)
+                "Lock client sky brightness preset for duel clarity or clips.", false, false, true)
                 .addInt("hour", "Sky Hour (0-23)", 12, 0, 23));
-        register(new KriticModule("motion-blur", "Motion Blur", Category.RENDERING,
-                "Configurable velocity blur strength preference for capture profiles.", false, false, true)
-                .addInt("strength", "Blur Strength %", 25, 5, 80));
+
         register(new KriticModule("block-outline", "Block Outline", Category.RENDERING,
                 "Custom highlight color and border thickness for targeted blocks.", false, false, true)
-                .addInt("thickness", "Border Thickness", 2, 1, 5)
-                .addString("color", "Hex Color", "#4ADE80"));
+                .addInt("thickness", "Border Width", 2, 1, 5)
+                .addString("color", "Hex Color", "#3B82F6"));
+
         register(new KriticModule("item-physics", "Item Physics", Category.RENDERING,
-                "Configure ground-rest rotation preference for dropped items.", false, false, true)
+                "Ground-rest rotation speed preference for dropped items.", false, false, true)
                 .addInt("spinSpeed", "Rotation Speed", 1, 0, 5));
 
-        // --- Memory (3) ---
-        register(new KriticModule("ferrite-core", "Blockstate Memory Dedupe", Category.MEMORY,
-                "Compresses duplicate blockstate tables to halve heap usage (pairs with FerriteCore).", true, false, false));
-        register(new KriticModule("lithium-logic", "Tick & Physics Optimizer", Category.MEMORY,
-                "Streamlines collision sweeps and AI queues cleanly (pairs with Lithium).", true, false, false));
-        register(new KriticModule("gc-tuner", "Low-Pause GC Profile", Category.MEMORY,
-                "Generational ZGC startup flags tuned to remove frame hitches.", true, false, false));
+        register(new KriticModule("entity-counter", "Entity Count", Category.RENDERING,
+                "Displays count of loaded entities near your player.", false, false, true));
 
-        // --- Combat (8) ---
-        register(new KriticModule("hit-color", "Custom Hit Flash", Category.COMBAT,
-                "Adjust damage flash tint and opacity for crisp PvP target tracking.", true, false, true)
-                .addInt("opacity", "Flash Opacity %", 45, 10, 100)
-                .addString("color", "Flash Hex", "#4ADE80"));
-        register(new KriticModule("low-fire", "Low Fire & Clear Shield", Category.COMBAT,
-                "Lowers first-person fire and raised shield overlays for clear sightlines.", true, false, true)
-                .addInt("fireOffset", "Fire Lower %", 35, 0, 60));
-        register(new KriticModule("toggle-sprint", "Toggle Sprint & Sneak", Category.COMBAT,
-                "Persistent sprint movement without holding your sprint bind.", true, false, true)
-                .addBool("showStatus", "Show Status Text", true));
-        register(new KriticModule("freelook", "Freelook", Category.COMBAT,
-                "Unlock 360° camera look around your player while moving forward (hold V).", true, true, true)
+        register(new KriticModule("light-level-hud", "Light Level", Category.RENDERING,
+                "Shows current block light level (0-15) with spawn warning.", false, false, true));
+
+        // --- Combat & Movement ---
+        register(new KriticModule("toggle-sprint", "Toggle Sprint", Category.COMBAT,
+                "Auto-sprint smoothly without holding your sprint key.", true, false, true)
+                .addBool("showStatus", "Show Status Tag", false));
+
+        register(new KriticModule("freelook", "Freelook 360", Category.COMBAT,
+                "Unlock 360° camera look while moving forward (hold V).", true, true, true)
                 .addBool("invertPitch", "Invert Pitch", false));
-        register(new KriticModule("combo-counter", "Combo & Reach Display", Category.COMBAT,
-                "Tracks consecutive melee hits and last recorded hit distance.", false, false, true)
+
+        register(new KriticModule("hit-color", "Hit Flash", Category.COMBAT,
+                "Customize damage flash tint and opacity for PvP clarity.", true, false, true)
+                .addInt("opacity", "Flash Opacity %", 45, 10, 100)
+                .addString("color", "Flash Hex", "#3B82F6"));
+
+        register(new KriticModule("low-fire", "Low Fire", Category.COMBAT,
+                "Lowers first-person fire and raised shield overlays.", true, false, true)
+                .addInt("fireOffset", "Fire Lower %", 35, 0, 60));
+
+        register(new KriticModule("combo-counter", "Combo & Reach", Category.COMBAT,
+                "Tracks consecutive melee hits and last hit reach distance.", false, false, true)
                 .addInt("resetSec", "Reset Delay (s)", 3, 1, 8));
-        register(new KriticModule("tnt-timer", "TNT Fuse Timer", Category.COMBAT,
-                "Projects precise countdown badges over primed TNT blocks.", true, true, true)
+
+        register(new KriticModule("tnt-timer", "TNT Fuse", Category.COMBAT,
+                "Projects precise countdown badges over primed TNT.", true, true, true)
                 .addBool("decimals", "Show Decimals", true));
-        register(new KriticModule("particle-multiplier", "Particle Multiplier", Category.COMBAT,
+
+        register(new KriticModule("particle-multiplier", "Particles", Category.COMBAT,
                 "Scale combat hit particles or cut explosion clutter.", false, false, true)
                 .addInt("scale", "Multiplier %", 125, 0, 300));
-        register(new KriticModule("nametag-tweaks", "Clear Nametags", Category.COMBAT,
-                "Compact nameplate background and optional self-tag visibility.", true, false, true)
+
+        register(new KriticModule("nametag-tweaks", "Nametags", Category.COMBAT,
+                "Compact nameplate background and clarity tuning.", true, false, true)
                 .addInt("bgOpacity", "Background %", 35, 0, 100));
 
-        // --- HUD (10) ---
-        register(new KriticModule("hud-suite", "Minimal HUD Telemetry", Category.HUD,
-                "Crisp FPS counter, ping readout, CPS, keystrokes, and coordinates.", true, false, true)
-                .addBool("showFps", "Show FPS", true)
-                .addBool("showPing", "Show Ping", true)
-                .addBool("showCps", "Show CPS", true)
-                .addBool("showKeystrokes", "Show Keystrokes", true)
-                .addBool("showCoords", "Show Coords", true));
-        register(new KriticModule("smooth-zoom", "Precision Zoom", Category.HUD,
-                "Smooth camera zoom with reduced sensitivity (hold C).", true, false, true)
-                .addInt("zoomFov", "Target FOV", 24, 10, 50));
-        register(new KriticModule("waypoints", "Waypoints", Category.HUD,
-                "Global 3D-projected waypoint pins visible from anywhere (even 10k+ blocks).", true, true, true)
-                .addBool("showOffscreen", "Clamp Off-Screen", true)
-                .addBool("useKm", "Format >1km as km", false)
-                .addBool("showPin", "Show Diamond Pin", true));
-        register(new KriticModule("armor-status", "Armor Status", Category.HUD,
-                "Renders real equipped armor icons with live durability bars.", true, false, true)
-                .addBool("showBar", "Durability Bar", true)
-                .addBool("showPercent", "Show % Instead", false)
-                .addInt("gap", "Slot Gap (px)", 4, 0, 12));
-        register(new KriticModule("potion-effects", "Potion Effects", Category.HUD,
-                "Compact active status effects panel with countdown timers.", true, false, true)
-                .addBool("compact", "Compact Layout", false));
-        register(new KriticModule("direction-hud", "Direction Compass", Category.HUD,
-                "Top-center cardinal compass bar with live yaw ticks and waypoints.", false, false, true)
-                .addBool("showDegrees", "Show Degrees", true));
-        register(new KriticModule("crosshair-editor", "Crosshair Editor", Category.HUD,
-                "Custom pixel-aligned crosshair gap, length, dot, and color.", true, false, true)
+        register(new KriticModule("totem-counter", "Totem Tracker", Category.COMBAT,
+                "Counts Totems of Undying in inventory and offhand.", false, false, true));
+
+        register(new KriticModule("pearl-counter", "Pearl Tracker", Category.COMBAT,
+                "Counts Ender Pearls currently in your inventory.", false, false, true));
+
+        register(new KriticModule("target-hud", "Target Display", Category.COMBAT,
+                "Shows name and health of the entity under your crosshair.", false, true, true));
+
+        // --- Memory & Performance ---
+        register(new KriticModule("ferrite-core", "Memory Dedupe", Category.MEMORY,
+                "Compresses duplicate blockstate tables (pairs with FerriteCore).", true, false, false));
+
+        register(new KriticModule("lithium-logic", "Physics Engine", Category.MEMORY,
+                "Streamlines collision sweeps and AI queues (pairs with Lithium).", true, false, false));
+
+        register(new KriticModule("gc-tuner", "GC Optimizer", Category.MEMORY,
+                "Low-pause garbage collector profile for stutter-free frames.", true, false, false));
+
+        register(new KriticModule("ram-hud", "RAM Monitor", Category.MEMORY,
+                "Displays live Java heap memory usage on screen.", false, false, true)
+                .addBool("showPercent", "Show Percentage", true));
+
+        register(new KriticModule("frame-time-hud", "Frame Time", Category.MEMORY,
+                "Live frame render time in milliseconds for smoothness checks.", false, false, true));
+
+        // --- Extra HUD & Utility ---
+        register(new KriticModule("crosshair-editor", "Crosshair", Category.HUD,
+                "Custom pixel-aligned crosshair gap, arm length, dot, and color.", true, false, true)
                 .addInt("gap", "Gap", 2, 0, 8)
                 .addInt("length", "Arm Length", 4, 2, 12)
                 .addBool("centerDot", "Center Dot", false)
                 .addString("color", "Hex Color", "#FFFFFF"));
-        register(new KriticModule("scoreboard-editor", "Scoreboard Cleaner", Category.HUD,
-                "Removes cluttered red sidebar numbers and adjusts opacity.", true, false, true)
-                .addBool("hideNumbers", "Hide Red Numbers", true)
-                .addInt("bgOpacity", "Background %", 45, 0, 100));
-        register(new KriticModule("auto-gg", "Auto GG & Text Hotkeys", Category.HUD,
-                "Auto-sends end-of-match greeting and supports quick macros.", false, false, true)
-                .addString("message", "Message", "gg"));
-        register(new KriticModule("chat-utilities", "Chat Utilities", Category.HUD,
-                "Timestamps, stacked duplicates, and clean chat background.", true, false, true)
-                .addBool("timestamps", "Show Timestamps", true)
-                .addBool("compactBg", "Compact Background", true));
-        register(new KriticModule("clock-hud", "Clock & Session Timer", Category.HUD,
-                "Displays live local time and current play session duration.", true, true, true)
-                .addBool("use24Hour", "24-Hour Format", false)
-                .addBool("showSession", "Show Session Timer", true));
 
-        // --- Additional Built-in Modules (12 new -> 43 total) ---
-        register(new KriticModule("ram-hud", "Memory / RAM Display", Category.MEMORY,
-                "Shows live Java heap usage (MB & percentage) on screen.", false, true, true)
-                .addBool("showPercent", "Show Percentage", true));
-        register(new KriticModule("biome-hud", "Biome Display", Category.HUD,
-                "Displays the exact biome name you are currently standing in.", false, true, true));
-        register(new KriticModule("server-ip-hud", "Server IP Display", Category.HUD,
-                "Shows the current multiplayer server address or Singleplayer.", false, true, true));
+        register(new KriticModule("scoreboard-editor", "Scoreboard", Category.HUD,
+                "Clean sidebar panel with optional hidden red numbers.", true, false, true)
+                .addBool("hideNumbers", "Hide Numbers", true)
+                .addInt("bgOpacity", "Background %", 45, 0, 100));
+
+        register(new KriticModule("auto-gg", "Auto GG", Category.HUD,
+                "Auto-sends end-of-match greeting and quick chat macros.", false, false, true)
+                .addString("message", "Message", "gg"));
+
+        register(new KriticModule("chat-utilities", "Chat Tweaks", Category.HUD,
+                "Timestamps, stacked duplicates, and clean chat background.", true, false, true)
+                .addBool("timestamps", "Timestamps", true)
+                .addBool("compactBg", "Compact Bg", true));
+
+        register(new KriticModule("clock-hud", "Clock & Timer", Category.HUD,
+                "Live local clock and current play session duration.", false, false, true)
+                .addBool("use24Hour", "24-Hour Format", false)
+                .addBool("showSession", "Session Timer", true));
+
+        register(new KriticModule("biome-hud", "Biome Badge", Category.HUD,
+                "Standalone biome readout pill (when separated from HUD Telemetry).", false, false, true));
+
+        register(new KriticModule("server-ip-hud", "Server Address", Category.HUD,
+                "Shows current multiplayer server IP or Singleplayer.", false, false, true));
+
         register(new KriticModule("day-counter", "Day Counter", Category.HUD,
-                "Tracks the current in-game Minecraft world day number.", false, true, true));
-        register(new KriticModule("totem-counter", "Totem Counter", Category.COMBAT,
-                "Counts Totems of Undying in your inventory and offhand.", false, true, true));
-        register(new KriticModule("pearl-counter", "Pearl Counter", Category.COMBAT,
-                "Counts Ender Pearls currently available in your inventory.", false, true, true));
-        register(new KriticModule("speed-hud", "Speed Display", Category.HUD,
-                "Measures live movement speed in blocks per second (b/s).", false, true, true));
-        register(new KriticModule("entity-counter", "Entity Counter", Category.RENDERING,
-                "Shows how many entities are currently loaded near you.", false, true, true));
-        register(new KriticModule("frame-time-hud", "Frame Time (ms)", Category.MEMORY,
-                "Displays live frame render time in milliseconds for smoothness checks.", false, true, true));
-        register(new KriticModule("saturation-hud", "Saturation & Food", Category.HUD,
-                "Shows exact hunger points and hidden saturation level.", false, true, true));
-        register(new KriticModule("light-level-hud", "Light Level HUD", Category.RENDERING,
-                "Displays block light level (0-15) with low-light mob spawn warning.", false, true, true));
-        register(new KriticModule("target-hud", "Target Info", Category.COMBAT,
-                "Shows the name and health of the mob or player under your crosshair.", false, true, true));
+                "Tracks the current in-game world day number.", false, false, true));
+
+        register(new KriticModule("speed-hud", "Speed Meter", Category.HUD,
+                "Measures live movement speed in blocks per second.", false, false, true));
+
+        register(new KriticModule("saturation-hud", "Food & Sat", Category.HUD,
+                "Shows exact hunger points and hidden saturation level.", false, false, true));
     }
 
     private void register(KriticModule mod) {
@@ -170,6 +220,10 @@ public class ModuleRegistry {
     }
 
     public List<KriticModule> filter(Category category, String query, boolean favoritesOnly) {
+        return filterByTag(category, query, favoritesOnly, false);
+    }
+
+    public List<KriticModule> filterByTag(Category category, String query, boolean favoritesOnly, boolean newOnly) {
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         List<KriticModule> out = new ArrayList<>();
         for (KriticModule mod : modules.values()) {
@@ -177,6 +231,9 @@ public class ModuleRegistry {
                 continue;
             }
             if (favoritesOnly && !mod.favorite) {
+                continue;
+            }
+            if (newOnly && !mod.isNew) {
                 continue;
             }
             if (!q.isEmpty()) {
@@ -190,6 +247,41 @@ public class ModuleRegistry {
             out.add(mod);
         }
         return out;
+    }
+
+    public void applyProfile(String profileName, KriticConfig config) {
+        config.activeProfile = profileName;
+        if ("PvP".equalsIgnoreCase(profileName)) {
+            for (KriticModule mod : modules.values()) {
+                if (mod.id.equals("hud-suite") || mod.id.equals("armor-status")
+                        || mod.id.equals("potion-effects") || mod.id.equals("toggle-sprint")
+                        || mod.id.equals("combo-counter") || mod.id.equals("low-fire")
+                        || mod.id.equals("hit-color") || mod.id.equals("crosshair-editor")
+                        || mod.id.equals("fullbright") || mod.id.equals("smooth-zoom")
+                        || mod.id.equals("tnt-timer") || mod.id.equals("sodium-pipeline")
+                        || mod.id.equals("entity-culling") || mod.id.equals("direction-hud")
+                        || mod.id.equals("minimap") || mod.id.equals("waypoints")) {
+                    mod.enabled = true;
+                }
+            }
+        } else if ("Minimal".equalsIgnoreCase(profileName)) {
+            for (KriticModule mod : modules.values()) {
+                mod.enabled = mod.id.equals("hud-suite") || mod.id.equals("fullbright")
+                        || mod.id.equals("smooth-zoom") || mod.id.equals("toggle-sprint")
+                        || mod.id.equals("sodium-pipeline") || mod.id.equals("entity-culling");
+            }
+        } else if ("Survival".equalsIgnoreCase(profileName)) {
+            for (KriticModule mod : modules.values()) {
+                if (mod.id.equals("hud-suite") || mod.id.equals("minimap")
+                        || mod.id.equals("direction-hud") || mod.id.equals("armor-status")
+                        || mod.id.equals("potion-effects") || mod.id.equals("waypoints")
+                        || mod.id.equals("day-counter") || mod.id.equals("light-level-hud")
+                        || mod.id.equals("fullbright") || mod.id.equals("smooth-zoom")) {
+                    mod.enabled = true;
+                }
+            }
+        }
+        saveToConfig(config);
     }
 
     public void loadFromConfig(KriticConfig config) {
@@ -232,6 +324,7 @@ public class ModuleRegistry {
                 s.value = s.defaultValue;
             }
         }
+        config.activeProfile = "Default";
         saveToConfig(config);
     }
 }

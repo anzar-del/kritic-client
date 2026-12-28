@@ -3,6 +3,8 @@ package gg.kritic.client.config;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ServerData;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -12,6 +14,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 public class KriticConfig {
@@ -26,11 +29,15 @@ public class KriticConfig {
     public boolean hudShowGrid = false;
     public boolean autoUpdate = true;
 
-    // ClickGUI look & feel
+    // ClickGUI & Launcher theme
     public boolean guiBlur = true;
-    public float guiOpacity = 0.68f;
+    public float guiOpacity = 0.78f;
     public float guiScale = 1.0f;
     public boolean customPauseMenu = true;
+    public boolean customTitleScreen = true;
+    public String themeColorHex = "#3B82F6"; // Lunar Blue default; customizable in Settings
+    public String boxStyle = "rounded";      // "rounded", "rounded-square", "square"
+    public String activeProfile = "Default";
 
     public Map<String, HudPosition> hudLayout = new LinkedHashMap<>();
     public Map<String, ModuleState> modules = new LinkedHashMap<>();
@@ -42,7 +49,7 @@ public class KriticConfig {
         public float scale;
 
         public HudPosition() {
-            this.xPct = 0.02f;
+            this.xPct = 0.015f;
             this.yPct = 0.02f;
             this.scale = 1.0f;
         }
@@ -52,6 +59,65 @@ public class KriticConfig {
             this.yPct = yPct;
             this.scale = scale;
         }
+    }
+
+    public int accentRgb() {
+        return parseHexRgb(themeColorHex, 0x3B82F6);
+    }
+
+    public int accentArgb() {
+        return 0xFF000000 | accentRgb();
+    }
+
+    public int accentArgb(int alpha) {
+        int a = Math.max(0, Math.min(255, alpha));
+        return (a << 24) | accentRgb();
+    }
+
+    public int accentHoverArgb() {
+        int rgb = accentRgb();
+        int r = Math.min(255, ((rgb >> 16) & 0xFF) + 28);
+        int g = Math.min(255, ((rgb >> 8) & 0xFF) + 28);
+        int b = Math.min(255, (rgb & 0xFF) + 28);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    public static String currentServerKey(Minecraft mc) {
+        if (mc == null) return "global";
+        ServerData server = mc.getCurrentServer();
+        if (server != null && server.ip != null && !server.ip.isBlank()) {
+            return "mp:" + server.ip.trim().toLowerCase(Locale.ROOT);
+        }
+        if (mc.getSingleplayerServer() != null) {
+            try {
+                String worldName = mc.getSingleplayerServer().getWorldData().getLevelName();
+                if (worldName != null && !worldName.isBlank()) {
+                    return "sp:" + worldName.trim().toLowerCase(Locale.ROOT);
+                }
+            } catch (Throwable ignored) {
+            }
+            return "sp:world";
+        }
+        return "global";
+    }
+
+    public static String currentServerLabel(Minecraft mc) {
+        if (mc == null) return "Global";
+        ServerData server = mc.getCurrentServer();
+        if (server != null && server.ip != null && !server.ip.isBlank()) {
+            return server.ip.trim();
+        }
+        if (mc.getSingleplayerServer() != null) {
+            try {
+                String worldName = mc.getSingleplayerServer().getWorldData().getLevelName();
+                if (worldName != null && !worldName.isBlank()) {
+                    return "World: " + worldName.trim();
+                }
+            } catch (Throwable ignored) {
+            }
+            return "Singleplayer";
+        }
+        return "Global";
     }
 
     public HudPosition getHudPos(String id, float defaultXPct, float defaultYPct, float defaultScale) {
@@ -89,6 +155,7 @@ public class KriticConfig {
     public static class Waypoint {
         public String name;
         public String dimension;
+        public String serverId;
         public int x;
         public int y;
         public int z;
@@ -96,24 +163,36 @@ public class KriticConfig {
         public boolean enabled;
 
         public Waypoint(String name, String dimension, int x, int y, int z, String colorHex) {
+            this(name, dimension, "global", x, y, z, colorHex);
+        }
+
+        public Waypoint(String name, String dimension, String serverId, int x, int y, int z, String colorHex) {
             this.name = name;
             this.dimension = dimension;
+            this.serverId = (serverId == null || serverId.isBlank()) ? "global" : serverId;
             this.x = x;
             this.y = y;
             this.z = z;
-            this.colorHex = colorHex == null || colorHex.isBlank() ? "#4ADE80" : colorHex;
+            this.colorHex = colorHex == null || colorHex.isBlank() ? "#29B06B" : colorHex;
             this.enabled = true;
+        }
+
+        public boolean matchesServer(String currentKey) {
+            if (serverId == null || serverId.isBlank() || "global".equalsIgnoreCase(serverId)) {
+                return true;
+            }
+            return currentKey != null && serverId.equalsIgnoreCase(currentKey);
         }
 
         public int argbColor() {
             try {
-                String clean = (colorHex == null ? "4ADE80" : colorHex).replace("#", "").trim();
+                String clean = (colorHex == null ? "29B06B" : colorHex).replace("#", "").trim();
                 if (clean.length() == 6) {
                     return 0xFF000000 | Integer.parseInt(clean, 16);
                 }
             } catch (NumberFormatException ignored) {
             }
-            return 0xFF4ADE80;
+            return 0xFF29B06B;
         }
     }
 
@@ -126,10 +205,26 @@ public class KriticConfig {
                     if (loaded.waypoints == null) loaded.waypoints = new ArrayList<>();
                     if (loaded.hudLayout == null) loaded.hudLayout = new LinkedHashMap<>();
                     if (loaded.guiOpacity < 0.2f || loaded.guiOpacity > 0.96f || Float.isNaN(loaded.guiOpacity)) {
-                        loaded.guiOpacity = 0.68f;
+                        loaded.guiOpacity = 0.78f;
                     }
                     if (loaded.guiScale < 0.7f || loaded.guiScale > 1.35f || Float.isNaN(loaded.guiScale)) {
                         loaded.guiScale = 1.0f;
+                    }
+                    if (loaded.themeColorHex == null || loaded.themeColorHex.isBlank()) {
+                        loaded.themeColorHex = "#3B82F6";
+                    }
+                    if (loaded.boxStyle == null || (!loaded.boxStyle.equals("rounded")
+                            && !loaded.boxStyle.equals("rounded-square")
+                            && !loaded.boxStyle.equals("square"))) {
+                        loaded.boxStyle = "rounded";
+                    }
+                    if (loaded.activeProfile == null || loaded.activeProfile.isBlank()) {
+                        loaded.activeProfile = "Default";
+                    }
+                    for (Waypoint wp : loaded.waypoints) {
+                        if (wp != null && (wp.serverId == null || wp.serverId.isBlank())) {
+                            wp.serverId = "global";
+                        }
                     }
                     return loaded;
                 }

@@ -1,26 +1,53 @@
 package gg.kritic.client.gui;
 
 import gg.kritic.client.module.KriticModule;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
- * Unique pixel-art vector icons ("pfp") for every Kritic Client module.
+ * Crisp white/monochrome Lunar-style vector icons for every Kritic Client module.
+ * Supports scaled rendering for large 3-per-row ClickGUI cards.
  */
 public final class KriticModuleIcons {
     private KriticModuleIcons() {}
 
-    public static void drawIcon(GuiGraphics g, KriticModule mod, int cx, int cy) {
-        int col = mod.enabled ? 0xFF4ADE80 : 0xFF7B8796;
-        int dim = mod.enabled ? 0x444ADE80 : 0x229AA4B2;
-        int bg = mod.enabled ? 0xFF14241B : 0xFF1D222B;
+    public static void drawIconScaled(GuiGraphicsExtractor g, KriticModule mod, int cx, int cy, float scale, boolean monochromeWhite) {
+        g.pose().pushMatrix();
+        g.pose().translate(cx, cy);
+        g.pose().scale(scale, scale);
+        drawIconInternal(g, mod, 0, 0, monochromeWhite);
+        g.pose().popMatrix();
+    }
+
+    public static void drawIcon(GuiGraphicsExtractor g, KriticModule mod, int cx, int cy) {
+        drawIconInternal(g, mod, cx, cy, true);
+    }
+
+    private static void drawIconInternal(GuiGraphicsExtractor g, KriticModule mod, int cx, int cy, boolean whiteStyle) {
+        int col = whiteStyle
+                ? (mod.enabled ? 0xFFFFFFFF : 0xFFE5E7EB)
+                : (mod.enabled ? 0xFF4ADE80 : 0xFF7B8796);
+        int dim = whiteStyle
+                ? (mod.enabled ? 0x44FFFFFF : 0x28E5E7EB)
+                : (mod.enabled ? 0x444ADE80 : 0x229AA4B2);
+        int bg = 0xFF25272B;
 
         switch (mod.id) {
+            case "minimap" -> { // Radar square with N marker & arrow
+                g.fill(cx - 8, cy - 7, cx + 8, cy + 7, dim);
+                g.fill(cx - 8, cy - 7, cx + 8, cy - 6, col);
+                g.fill(cx - 8, cy + 6, cx + 8, cy + 7, col);
+                g.fill(cx - 8, cy - 7, cx - 7, cy + 7, col);
+                g.fill(cx + 7, cy - 7, cx + 8, cy + 7, col);
+                g.fill(cx - 1, cy - 5, cx + 1, cy - 3, col);
+                g.fill(cx - 2, cy + 1, cx + 2, cy + 3, col);
+                g.fill(cx - 1, cy - 1, cx + 1, cy + 1, col);
+            }
             case "sodium-pipeline" -> { // Isometric chunk cube
                 g.fill(cx - 7, cy - 3, cx + 7, cy + 7, dim);
                 g.fill(cx - 7, cy - 6, cx + 7, cy - 2, col);
-                g.fill(cx - 7, cy - 2, cx, cy + 7, mod.enabled ? 0xFF2EB864 : 0xFF5D6875);
+                g.fill(cx - 7, cy - 2, cx, cy + 7, 0xCCFFFFFF);
                 g.fill(cx, cy - 2, cx + 7, cy + 7, col);
-                g.fill(cx - 7, cy - 6, cx + 7, cy - 5, 0xFFE2E8F0);
+                g.fill(cx - 7, cy - 6, cx + 7, cy - 5, 0xFFFFFFFF);
             }
             case "entity-culling" -> { // Eye icon
                 g.fill(cx - 8, cy - 2, cx + 8, cy + 2, dim);
@@ -30,38 +57,37 @@ public final class KriticModuleIcons {
                 g.fill(cx - 6, cy - 4, cx + 6, cy - 3, col);
                 g.fill(cx - 6, cy + 3, cx + 6, cy + 4, col);
                 g.fill(cx - 2, cy - 2, cx + 2, cy + 2, col);
-                g.fill(cx - 1, cy - 1, cx + 1, cy + 1, 0xFF0E1116);
+                g.fill(cx - 1, cy - 1, cx + 1, cy + 1, bg);
             }
             case "immediate-batch" -> { // Stacked layers
                 g.fill(cx - 8, cy + 3, cx + 8, cy + 6, col);
-                g.fill(cx - 6, cy - 1, cx + 6, cy + 2, mod.enabled ? 0xAA4ADE80 : 0x887B8796);
-                g.fill(cx - 4, cy - 5, cx + 4, cy - 2, 0xFFE2E8F0);
+                g.fill(cx - 6, cy - 1, cx + 6, cy + 2, 0xCCFFFFFF);
+                g.fill(cx - 4, cy - 5, cx + 4, cy - 2, 0x99FFFFFF);
             }
-            case "iris-shaders" -> { // Rainbow prism triangle
-                g.fill(cx - 8, cy + 4, cx + 8, cy + 6, 0xFF60A5FA);
-                g.fill(cx - 6, cy + 1, cx + 6, cy + 4, 0xFF4ADE80);
-                g.fill(cx - 4, cy - 2, cx + 4, cy + 1, 0xFFFACC15);
-                g.fill(cx - 2, cy - 5, cx + 2, cy - 2, 0xFFF87171);
+            case "iris-shaders" -> { // Prism triangle
+                g.fill(cx - 8, cy + 4, cx + 8, cy + 6, col);
+                g.fill(cx - 6, cy + 1, cx + 6, cy + 4, 0xCCFFFFFF);
+                g.fill(cx - 4, cy - 2, cx + 4, cy + 1, 0xAAFFFFFF);
+                g.fill(cx - 2, cy - 5, cx + 2, cy - 2, col);
             }
-            case "fullbright" -> { // Glowing sun
-                int sun = mod.enabled ? 0xFFFACC15 : col;
-                g.fill(cx - 4, cy - 4, cx + 4, cy + 4, sun);
-                g.fill(cx - 1, cy - 8, cx + 1, cy - 5, sun);
-                g.fill(cx - 1, cy + 5, cx + 1, cy + 8, sun);
-                g.fill(cx - 8, cy - 1, cx - 5, cy + 1, sun);
-                g.fill(cx + 5, cy - 1, cx + 8, cy + 1, sun);
+            case "fullbright" -> { // Crisp Sun
+                g.fill(cx - 4, cy - 4, cx + 4, cy + 4, col);
+                g.fill(cx - 1, cy - 8, cx + 1, cy - 5, col);
+                g.fill(cx - 1, cy + 5, cx + 1, cy + 8, col);
+                g.fill(cx - 8, cy - 1, cx - 5, cy + 1, col);
+                g.fill(cx + 5, cy - 1, cx + 8, cy + 1, col);
             }
-            case "time-changer" -> { // Half sun / crescent moon
-                g.fill(cx - 5, cy - 5, cx + 5, cy + 5, mod.enabled ? 0xFF60A5FA : col);
+            case "time-changer" -> { // Crescent moon
+                g.fill(cx - 5, cy - 5, cx + 5, cy + 5, col);
                 g.fill(cx - 1, cy - 4, cx + 6, cy + 4, bg);
-                g.fill(cx + 3, cy - 6, cx + 5, cy - 4, 0xFFFACC15);
+                g.fill(cx + 3, cy - 6, cx + 5, cy - 4, col);
             }
-            case "motion-blur" -> { // Three trailing speed squares
+            case "motion-blur" -> { // Trailing speed squares
                 g.fill(cx - 9, cy - 4, cx - 3, cy + 4, dim);
-                g.fill(cx - 4, cy - 4, cx + 2, cy + 4, mod.enabled ? 0xAA4ADE80 : 0x777B8796);
+                g.fill(cx - 4, cy - 4, cx + 2, cy + 4, 0xAAFFFFFF);
                 g.fill(cx + 1, cy - 4, cx + 7, cy + 4, col);
             }
-            case "block-outline" -> { // Wireframe cube corners
+            case "block-outline" -> { // Cube corners
                 g.fill(cx - 7, cy - 7, cx - 3, cy - 6, col);
                 g.fill(cx - 7, cy - 7, cx - 6, cy - 3, col);
                 g.fill(cx + 3, cy - 7, cx + 7, cy - 6, col);
@@ -71,245 +97,239 @@ public final class KriticModuleIcons {
                 g.fill(cx + 3, cy + 6, cx + 7, cy + 7, col);
                 g.fill(cx + 6, cy + 3, cx + 7, cy + 7, col);
             }
-            case "item-physics" -> { // Tilted dropped item on ground line
+            case "item-physics" -> {
                 g.fill(cx - 9, cy + 5, cx + 9, cy + 6, 0x88FFFFFF);
                 g.fill(cx - 5, cy + 1, cx + 5, cy + 5, col);
-                g.fill(cx - 3, cy - 1, cx + 3, cy + 1, 0xFFE2E8F0);
+                g.fill(cx - 3, cy - 1, cx + 3, cy + 1, 0xCCFFFFFF);
             }
-            case "ferrite-core" -> { // Compact RAM stick
+            case "ferrite-core" -> {
                 g.fill(cx - 9, cy - 3, cx + 9, cy + 3, col);
                 g.fill(cx - 7, cy - 2, cx - 4, cy + 1, bg);
                 g.fill(cx - 2, cy - 2, cx + 1, cy + 1, bg);
                 g.fill(cx + 3, cy - 2, cx + 6, cy + 1, bg);
-                g.fill(cx - 7, cy + 3, cx - 5, cy + 5, 0xFFFACC15);
-                g.fill(cx - 1, cy + 3, cx + 1, cy + 5, 0xFFFACC15);
-                g.fill(cx + 5, cy + 3, cx + 7, cy + 5, 0xFFFACC15);
+                g.fill(cx - 7, cy + 3, cx - 5, cy + 5, 0xCCFFFFFF);
+                g.fill(cx - 1, cy + 3, cx + 1, cy + 5, 0xCCFFFFFF);
+                g.fill(cx + 5, cy + 3, cx + 7, cy + 5, 0xCCFFFFFF);
             }
-            case "lithium-logic" -> { // Lightning bolt
+            case "lithium-logic" -> {
                 g.fill(cx - 1, cy - 8, cx + 4, cy - 3, col);
                 g.fill(cx - 4, cy - 3, cx + 3, cy, col);
                 g.fill(cx - 2, cy, cx + 5, cy + 3, col);
                 g.fill(cx - 3, cy + 3, cx + 1, cy + 8, col);
             }
-            case "gc-tuner" -> { // Smooth waveform line
+            case "gc-tuner" -> {
                 g.fill(cx - 9, cy + 2, cx - 5, cy + 3, col);
                 g.fill(cx - 5, cy - 4, cx - 3, cy + 3, col);
                 g.fill(cx - 3, cy - 4, cx, cy + 5, col);
                 g.fill(cx, cy - 1, cx + 9, cy, col);
             }
-            case "ram-hud" -> { // Memory bars gauge
+            case "ram-hud" -> {
                 g.fill(cx - 8, cy - 5, cx + 8, cy + 5, dim);
                 g.fill(cx - 6, cy + 1, cx - 3, cy + 4, col);
                 g.fill(cx - 2, cy - 1, cx + 1, cy + 4, col);
-                g.fill(cx + 2, cy - 3, cx + 5, cy + 4, 0xFF5EEAD4);
+                g.fill(cx + 2, cy - 3, cx + 5, cy + 4, col);
             }
-            case "frame-time-hud" -> { // Oscilloscope pulse
+            case "frame-time-hud" -> {
                 g.fill(cx - 9, cy - 6, cx + 9, cy + 6, dim);
                 g.fill(cx - 8, cy, cx - 3, cy + 1, col);
                 g.fill(cx - 3, cy - 4, cx - 2, cy + 1, col);
                 g.fill(cx - 2, cy - 4, cx, cy + 4, col);
                 g.fill(cx, cy, cx + 8, cy + 1, col);
             }
-            case "hit-color" -> { // Heart splash / flash
-                int red = mod.enabled ? 0xFFF87171 : col;
-                g.fill(cx - 6, cy - 4, cx - 1, cy + 1, red);
-                g.fill(cx + 1, cy - 4, cx + 6, cy + 1, red);
-                g.fill(cx - 5, cy + 1, cx + 5, cy + 3, red);
-                g.fill(cx - 3, cy + 3, cx + 3, cy + 5, red);
-                g.fill(cx - 1, cy + 5, cx + 1, cy + 6, red);
+            case "hit-color" -> {
+                g.fill(cx - 6, cy - 4, cx - 1, cy + 1, col);
+                g.fill(cx + 1, cy - 4, cx + 6, cy + 1, col);
+                g.fill(cx - 5, cy + 1, cx + 5, cy + 3, col);
+                g.fill(cx - 3, cy + 3, cx + 3, cy + 5, col);
+                g.fill(cx - 1, cy + 5, cx + 1, cy + 6, col);
             }
-            case "low-fire" -> { // Flame icon
-                int fire = mod.enabled ? 0xFFFB923C : col;
-                g.fill(cx - 5, cy, cx + 5, cy + 6, fire);
-                g.fill(cx - 3, cy - 3, cx + 3, cy, fire);
-                g.fill(cx - 1, cy - 6, cx + 1, cy - 3, fire);
-                g.fill(cx - 2, cy + 2, cx + 2, cy + 5, 0xFFFACC15);
+            case "low-fire" -> {
+                g.fill(cx - 5, cy, cx + 5, cy + 6, col);
+                g.fill(cx - 3, cy - 3, cx + 3, cy, col);
+                g.fill(cx - 1, cy - 6, cx + 1, cy - 3, col);
+                g.fill(cx - 2, cy + 2, cx + 2, cy + 5, bg);
             }
-            case "toggle-sprint" -> { // Winged sprint chevrons
-                g.fill(cx - 7, cy - 4, cx - 4, cy + 4, dim);
+            case "toggle-sprint" -> { // Running speed chevrons
+                g.fill(cx - 8, cy - 4, cx - 4, cy - 3, dim);
+                g.fill(cx - 8, cy, cx - 3, cy + 1, dim);
+                g.fill(cx - 8, cy + 4, cx - 5, cy + 5, dim);
                 g.fill(cx - 2, cy - 5, cx, cy + 5, col);
                 g.fill(cx + 2, cy - 4, cx + 4, cy + 4, col);
                 g.fill(cx + 4, cy - 2, cx + 7, cy + 2, col);
             }
-            case "freelook" -> { // 360 camera ring
+            case "freelook" -> {
                 g.fill(cx - 7, cy - 5, cx + 7, cy - 4, col);
                 g.fill(cx - 7, cy + 4, cx + 7, cy + 5, col);
                 g.fill(cx - 7, cy - 5, cx - 6, cy + 5, col);
                 g.fill(cx + 6, cy - 5, cx + 7, cy + 5, col);
-                g.fill(cx - 2, cy - 2, cx + 2, cy + 2, 0xFF5EEAD4);
+                g.fill(cx - 2, cy - 2, cx + 2, cy + 2, col);
             }
-            case "combo-counter" -> { // Crossed swords / X hit
+            case "combo-counter" -> {
                 for (int i = -6; i <= 6; i++) {
                     g.fill(cx + i, cy + i, cx + i + 2, cy + i + 2, col);
-                    g.fill(cx + i, cy - i, cx + i + 2, cy - i + 2, 0xFF5EEAD4);
+                    g.fill(cx + i, cy - i, cx + i + 2, cy - i + 2, 0xCCFFFFFF);
                 }
             }
-            case "tnt-timer" -> { // Red TNT block with white band
-                int red = mod.enabled ? 0xFFEF4444 : col;
-                g.fill(cx - 6, cy - 6, cx + 6, cy + 6, red);
-                g.fill(cx - 6, cy - 2, cx + 6, cy + 2, 0xFFF2F4F7);
-                g.fill(cx - 4, cy - 1, cx - 2, cy + 1, 0xFF0E1116);
-                g.fill(cx, cy - 1, cx + 1, cy + 1, 0xFF0E1116);
-                g.fill(cx + 3, cy - 1, cx + 5, cy + 1, 0xFF0E1116);
+            case "tnt-timer" -> {
+                g.fill(cx - 6, cy - 6, cx + 6, cy + 6, col);
+                g.fill(cx - 6, cy - 2, cx + 6, cy + 2, bg);
+                g.fill(cx - 4, cy - 1, cx - 2, cy + 1, col);
+                g.fill(cx, cy - 1, cx + 1, cy + 1, col);
+                g.fill(cx + 3, cy - 1, cx + 5, cy + 1, col);
             }
-            case "particle-multiplier" -> { // Sparkle stars
+            case "particle-multiplier" -> {
                 g.fill(cx - 1, cy - 7, cx + 1, cy + 1, col);
                 g.fill(cx - 4, cy - 4, cx + 4, cy - 2, col);
-                g.fill(cx + 3, cy + 1, cx + 5, cy + 6, 0xFFFACC15);
-                g.fill(cx + 1, cy + 3, cx + 7, cy + 4, 0xFFFACC15);
-                g.fill(cx - 6, cy + 2, cx - 3, cy + 5, 0xFF5EEAD4);
+                g.fill(cx + 3, cy + 1, cx + 5, cy + 6, col);
+                g.fill(cx + 1, cy + 3, cx + 7, cy + 4, col);
+                g.fill(cx - 6, cy + 2, cx - 3, cy + 5, col);
             }
-            case "nametag-tweaks" -> { // Tag badge
+            case "nametag-tweaks" -> {
                 g.fill(cx - 8, cy - 4, cx + 8, cy + 4, dim);
                 g.fill(cx - 8, cy - 4, cx + 8, cy - 3, col);
-                g.fill(cx - 5, cy - 1, cx + 5, cy + 1, 0xFFF2F4F7);
+                g.fill(cx - 5, cy - 1, cx + 5, cy + 1, col);
             }
-            case "totem-counter" -> { // Golden Totem of Undying
-                int gold = mod.enabled ? 0xFFFACC15 : col;
-                g.fill(cx - 3, cy - 6, cx + 3, cy, gold);
-                g.fill(cx - 6, cy - 2, cx + 6, cy + 1, gold);
-                g.fill(cx - 2, cy + 1, cx + 2, cy + 6, gold);
-                g.fill(cx - 2, cy - 4, cx - 1, cy - 2, 0xFF4ADE80);
-                g.fill(cx + 1, cy - 4, cx + 2, cy - 2, 0xFF4ADE80);
+            case "totem-counter" -> {
+                g.fill(cx - 3, cy - 6, cx + 3, cy, col);
+                g.fill(cx - 6, cy - 2, cx + 6, cy + 1, col);
+                g.fill(cx - 2, cy + 1, cx + 2, cy + 6, col);
+                g.fill(cx - 2, cy - 4, cx - 1, cy - 2, bg);
+                g.fill(cx + 1, cy - 4, cx + 2, cy - 2, bg);
             }
-            case "pearl-counter" -> { // Ender Pearl orb
-                int teal = mod.enabled ? 0xFF14B8A6 : col;
-                g.fill(cx - 5, cy - 5, cx + 5, cy + 5, teal);
-                g.fill(cx - 6, cy - 3, cx + 6, cy + 3, teal);
-                g.fill(cx - 3, cy - 6, cx + 3, cy + 6, teal);
-                g.fill(cx - 2, cy - 3, cx + 1, cy - 1, 0xFF99F6E4);
+            case "pearl-counter" -> {
+                g.fill(cx - 5, cy - 5, cx + 5, cy + 5, col);
+                g.fill(cx - 6, cy - 3, cx + 6, cy + 3, col);
+                g.fill(cx - 3, cy - 6, cx + 3, cy + 6, col);
+                g.fill(cx - 2, cy - 3, cx + 1, cy - 1, bg);
             }
-            case "target-hud" -> { // Target bullseye
+            case "target-hud" -> {
                 g.fill(cx - 7, cy - 7, cx + 7, cy - 6, col);
                 g.fill(cx - 7, cy + 6, cx + 7, cy + 7, col);
                 g.fill(cx - 7, cy - 7, cx - 6, cy + 7, col);
                 g.fill(cx + 6, cy - 7, cx + 7, cy + 7, col);
-                g.fill(cx - 2, cy - 2, cx + 2, cy + 2, 0xFFF87171);
+                g.fill(cx - 2, cy - 2, cx + 2, cy + 2, col);
             }
-            case "hud-suite" -> { // Mini HUD layout window
-                g.fill(cx - 9, cy - 6, cx + 9, cy + 6, dim);
-                g.fill(cx - 9, cy - 6, cx + 9, cy - 5, col);
-                g.fill(cx - 7, cy - 3, cx - 2, cy - 1, col);
-                g.fill(cx + 2, cy - 3, cx + 7, cy + 1, 0xFF5EEAD4);
-                g.fill(cx - 7, cy + 2, cx + 2, cy + 4, 0xFFF2F4F7);
+            case "hud-suite" -> { // Speedometer arc like Lunar FPS icon
+                g.fill(cx - 7, cy - 3, cx + 7, cy - 1, col);
+                g.fill(cx - 8, cy - 1, cx - 5, cy + 5, col);
+                g.fill(cx + 5, cy - 1, cx + 8, cy + 5, col);
+                g.fill(cx - 1, cy + 2, cx + 2, cy + 5, col);
+                g.fill(cx, cy + 2, cx + 5, cy - 3, col);
             }
-            case "smooth-zoom" -> { // Spyglass / magnifying glass
-                g.fill(cx - 6, cy - 6, cx + 2, cy + 2, dim);
+            case "smooth-zoom" -> { // Crisp magnifying glass (exact Lunar Zoom look)
                 g.fill(cx - 6, cy - 6, cx + 2, cy - 5, col);
                 g.fill(cx - 6, cy + 1, cx + 2, cy + 2, col);
                 g.fill(cx - 6, cy - 6, cx - 5, cy + 2, col);
                 g.fill(cx + 1, cy - 6, cx + 2, cy + 2, col);
-                g.fill(cx + 2, cy + 2, cx + 7, cy + 7, col);
+                g.fill(cx + 2, cy + 2, cx + 4, cy + 4, col);
+                g.fill(cx + 4, cy + 4, cx + 7, cy + 7, col);
             }
-            case "waypoints" -> { // Diamond pin
+            case "waypoints" -> {
                 g.fill(cx - 1, cy - 7, cx + 1, cy + 7, col);
                 g.fill(cx - 3, cy - 5, cx + 3, cy + 5, col);
                 g.fill(cx - 5, cy - 3, cx + 5, cy + 3, col);
                 g.fill(cx - 7, cy - 1, cx + 7, cy + 1, col);
-                g.fill(cx - 2, cy - 2, cx + 2, cy + 2, 0xFF0E1116);
+                g.fill(cx - 2, cy - 2, cx + 2, cy + 2, bg);
             }
-            case "armor-status" -> { // Diamond chestplate
-                int armor = mod.enabled ? 0xFF5EEAD4 : col;
-                g.fill(cx - 7, cy - 6, cx - 3, cy - 3, armor);
-                g.fill(cx + 3, cy - 6, cx + 7, cy - 3, armor);
-                g.fill(cx - 8, cy - 3, cx + 8, cy + 1, armor);
-                g.fill(cx - 5, cy + 1, cx + 5, cy + 6, armor);
-                g.fill(cx - 2, cy - 3, cx + 2, cy - 1, bg);
+            case "armor-status" -> { // Clean Shield outline (exact Lunar Armor Status look)
+                g.fill(cx - 6, cy - 6, cx + 6, cy - 5, col);
+                g.fill(cx - 6, cy - 5, cx - 5, cy + 2, col);
+                g.fill(cx + 5, cy - 5, cx + 6, cy + 2, col);
+                g.fill(cx - 4, cy + 2, cx - 2, cy + 4, col);
+                g.fill(cx + 2, cy + 2, cx + 4, cy + 4, col);
+                g.fill(cx - 2, cy + 4, cx + 2, cy + 6, col);
             }
-            case "potion-effects" -> { // Potion flask
-                int pot = mod.enabled ? 0xFFC084FC : col;
-                g.fill(cx - 2, cy - 7, cx + 2, cy - 3, 0xFFE2E8F0);
-                g.fill(cx - 4, cy - 3, cx + 4, cy, pot);
-                g.fill(cx - 6, cy, cx + 6, cy + 6, pot);
-                g.fill(cx - 3, cy + 1, cx - 1, cy + 4, 0x88FFFFFF);
+            case "potion-effects" -> {
+                g.fill(cx - 2, cy - 7, cx + 2, cy - 3, col);
+                g.fill(cx - 4, cy - 3, cx + 4, cy, col);
+                g.fill(cx - 6, cy, cx + 6, cy + 6, col);
+                g.fill(cx - 3, cy + 1, cx - 1, cy + 4, bg);
             }
-            case "direction-hud" -> { // Compass bar
+            case "direction-hud" -> {
                 g.fill(cx - 9, cy - 3, cx + 9, cy + 3, dim);
                 g.fill(cx - 9, cy + 2, cx + 9, cy + 3, col);
-                g.fill(cx - 1, cy - 5, cx + 1, cy + 2, 0xFFF87171);
-                g.fill(cx - 6, cy - 1, cx - 4, cy + 1, 0xFFF2F4F7);
-                g.fill(cx + 4, cy - 1, cx + 6, cy + 1, 0xFFF2F4F7);
+                g.fill(cx - 1, cy - 5, cx + 1, cy + 2, col);
+                g.fill(cx - 6, cy - 1, cx - 4, cy + 1, col);
+                g.fill(cx + 4, cy - 1, cx + 6, cy + 1, col);
             }
-            case "crosshair-editor" -> { // Crisp crosshair reticle
+            case "crosshair-editor" -> {
                 g.fill(cx, cy - 7, cx + 1, cy - 2, col);
                 g.fill(cx, cy + 3, cx + 1, cy + 8, col);
                 g.fill(cx - 7, cy, cx - 2, cy + 1, col);
                 g.fill(cx + 3, cy, cx + 8, cy + 1, col);
-                g.fill(cx, cy, cx + 1, cy + 1, 0xFFF87171);
+                g.fill(cx, cy, cx + 1, cy + 1, col);
             }
-            case "scoreboard-editor" -> { // Sidebar card
+            case "scoreboard-editor" -> {
                 g.fill(cx - 6, cy - 7, cx + 6, cy + 7, dim);
                 g.fill(cx - 6, cy - 7, cx + 6, cy - 5, col);
-                g.fill(cx - 4, cy - 2, cx + 3, cy - 1, 0xFFF2F4F7);
-                g.fill(cx - 4, cy + 1, cx + 2, cy + 2, 0xFFF2F4F7);
-                g.fill(cx - 4, cy + 4, cx + 4, cy + 5, 0xFFF87171);
+                g.fill(cx - 4, cy - 2, cx + 3, cy - 1, col);
+                g.fill(cx - 4, cy + 1, cx + 2, cy + 2, col);
+                g.fill(cx - 4, cy + 4, cx + 4, cy + 5, col);
             }
-            case "auto-gg" -> { // Speech bubble with sparkles
+            case "auto-gg" -> {
                 g.fill(cx - 8, cy - 6, cx + 8, cy + 3, col);
                 g.fill(cx - 5, cy + 3, cx - 2, cy + 6, col);
                 g.fill(cx - 5, cy - 2, cx - 1, cy, bg);
                 g.fill(cx + 1, cy - 2, cx + 5, cy, bg);
             }
-            case "chat-utilities" -> { // Chat lines icon
+            case "chat-utilities" -> {
                 g.fill(cx - 8, cy - 6, cx + 8, cy + 4, dim);
                 g.fill(cx - 6, cy - 3, cx + 6, cy - 2, col);
-                g.fill(cx - 6, cy, cx + 4, cy + 1, 0xFFF2F4F7);
-                g.fill(cx - 6, cy + 3, cx + 2, cy + 4, 0xFF9AA4B2);
+                g.fill(cx - 6, cy, cx + 4, cy + 1, col);
+                g.fill(cx - 6, cy + 3, cx + 2, cy + 4, 0xAAFFFFFF);
             }
-            case "clock-hud" -> { // Analog clock face
+            case "clock-hud" -> {
                 g.fill(cx - 6, cy - 6, cx + 6, cy + 6, dim);
                 g.fill(cx - 6, cy - 6, cx + 6, cy - 5, col);
                 g.fill(cx - 6, cy + 5, cx + 6, cy + 6, col);
                 g.fill(cx - 6, cy - 6, cx - 5, cy + 6, col);
                 g.fill(cx + 5, cy - 6, cx + 6, cy + 6, col);
-                g.fill(cx, cy - 4, cx + 1, cy + 1, 0xFFF2F4F7);
+                g.fill(cx, cy - 4, cx + 1, cy + 1, col);
                 g.fill(cx, cy, cx + 4, cy + 1, col);
             }
-            case "biome-hud" -> { // Pixel pine tree
-                g.fill(cx - 1, cy + 2, cx + 1, cy + 7, 0xFFA16207);
+            case "biome-hud" -> {
+                g.fill(cx - 1, cy + 2, cx + 1, cy + 7, 0xCCFFFFFF);
                 g.fill(cx - 6, cy + 1, cx + 6, cy + 3, col);
                 g.fill(cx - 4, cy - 3, cx + 4, cy + 1, col);
                 g.fill(cx - 2, cy - 7, cx + 2, cy - 3, col);
             }
-            case "server-ip-hud" -> { // Globe / network node
+            case "server-ip-hud" -> {
                 g.fill(cx - 6, cy - 6, cx + 6, cy + 6, dim);
-                g.fill(cx - 6, cy - 6, cx + 6, cy - 5, 0xFF60A5FA);
-                g.fill(cx - 6, cy + 5, cx + 6, cy + 6, 0xFF60A5FA);
-                g.fill(cx - 6, cy - 1, cx + 6, cy, 0xFF60A5FA);
-                g.fill(cx - 1, cy - 6, cx + 1, cy + 6, 0xFF60A5FA);
+                g.fill(cx - 6, cy - 6, cx + 6, cy - 5, col);
+                g.fill(cx - 6, cy + 5, cx + 6, cy + 6, col);
+                g.fill(cx - 6, cy - 1, cx + 6, cy, col);
+                g.fill(cx - 1, cy - 6, cx + 1, cy + 6, col);
             }
-            case "day-counter" -> { // Calendar page
+            case "day-counter" -> {
                 g.fill(cx - 6, cy - 5, cx + 6, cy + 6, dim);
-                g.fill(cx - 6, cy - 5, cx + 6, cy - 2, 0xFFFACC15);
-                g.fill(cx - 4, cy - 7, cx - 2, cy - 5, 0xFFF2F4F7);
-                g.fill(cx + 2, cy - 7, cx + 4, cy - 5, 0xFFF2F4F7);
+                g.fill(cx - 6, cy - 5, cx + 6, cy - 2, col);
+                g.fill(cx - 4, cy - 7, cx - 2, cy - 5, col);
+                g.fill(cx + 2, cy - 7, cx + 4, cy - 5, col);
                 g.fill(cx - 2, cy + 1, cx + 2, cy + 4, col);
             }
-            case "speed-hud" -> { // Speedometer arc
+            case "speed-hud" -> {
                 g.fill(cx - 7, cy - 3, cx + 7, cy - 1, dim);
                 g.fill(cx - 7, cy - 1, cx - 5, cy + 5, col);
-                g.fill(cx + 5, cy - 1, cx + 7, cy + 5, 0xFFF87171);
-                g.fill(cx, cy, cx + 5, cy - 3, 0xFFF2F4F7);
+                g.fill(cx + 5, cy - 1, cx + 7, cy + 5, col);
+                g.fill(cx, cy, cx + 5, cy - 3, col);
                 g.fill(cx - 1, cy + 2, cx + 2, cy + 5, col);
             }
-            case "entity-counter" -> { // Mini mob face
+            case "entity-counter" -> {
                 g.fill(cx - 6, cy - 6, cx + 6, cy + 6, col);
                 g.fill(cx - 4, cy - 3, cx - 1, cy, bg);
                 g.fill(cx + 1, cy - 3, cx + 4, cy, bg);
                 g.fill(cx - 2, cy + 1, cx + 2, cy + 5, bg);
             }
-            case "saturation-hud" -> { // Golden apple / food bar
-                int food = mod.enabled ? 0xFFF59E0B : col;
-                g.fill(cx - 5, cy - 3, cx + 5, cy + 5, food);
-                g.fill(cx - 3, cy - 5, cx + 3, cy - 3, food);
-                g.fill(cx, cy - 7, cx + 1, cy - 5, 0xFF4ADE80);
-                g.fill(cx - 3, cy - 1, cx - 1, cy + 1, 0x88FFFFFF);
+            case "saturation-hud" -> {
+                g.fill(cx - 5, cy - 3, cx + 5, cy + 5, col);
+                g.fill(cx - 3, cy - 5, cx + 3, cy - 3, col);
+                g.fill(cx, cy - 7, cx + 1, cy - 5, col);
+                g.fill(cx - 3, cy - 1, cx - 1, cy + 1, bg);
             }
-            case "light-level-hud" -> { // Torch / bulb
-                int light = mod.enabled ? 0xFFFACC15 : col;
-                g.fill(cx - 2, cy - 1, cx + 2, cy + 7, 0xFFA16207);
-                g.fill(cx - 3, cy - 6, cx + 3, cy - 1, light);
-                g.fill(cx - 1, cy - 8, cx + 1, cy - 6, 0xFFFFFFFF);
+            case "light-level-hud" -> {
+                g.fill(cx - 2, cy - 1, cx + 2, cy + 7, 0xCCFFFFFF);
+                g.fill(cx - 3, cy - 6, cx + 3, cy - 1, col);
+                g.fill(cx - 1, cy - 8, cx + 1, cy - 6, col);
             }
             default -> {
                 g.fill(cx - 6, cy - 6, cx + 6, cy + 6, dim);

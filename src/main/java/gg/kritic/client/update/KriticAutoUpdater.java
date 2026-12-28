@@ -32,9 +32,9 @@ public final class KriticAutoUpdater {
     private static final String REPO_OWNER = "anzar-del";
     private static final String REPO_NAME = "kritic-client";
     private static final String MANIFEST_URL =
-            "https://github.com/" + REPO_OWNER + "/" + REPO_NAME + "/releases/download/latest-1.21.11/version.json";
+            "https://github.com/" + REPO_OWNER + "/" + REPO_NAME + "/releases/download/latest/version.json";
     private static final String JAR_BASE_URL =
-            "https://github.com/" + REPO_OWNER + "/" + REPO_NAME + "/releases/download/latest-1.21.11/";
+            "https://github.com/" + REPO_OWNER + "/" + REPO_NAME + "/releases/download/latest/";
 
     private static final Pattern SAFE_JAR_NAME = Pattern.compile("^kritic-client-[a-zA-Z0-9._+-]+\\.jar$");
     private static final Pattern SAFE_SHA256 = Pattern.compile("^[a-fA-F0-9]{64}$");
@@ -135,8 +135,8 @@ public final class KriticAutoUpdater {
         String dotName = jarName.replace('+', '.');
         String dashName = jarName.replace('+', '-');
         String[] candidates = dotName.equals(jarName)
-                ? new String[]{jarName, "kritic-client-1.21.11-latest.jar"}
-                : new String[]{jarName, dotName, dashName, "kritic-client-1.21.11-latest.jar"};
+                ? new String[]{jarName, "kritic-client-26.2-latest.jar"}
+                : new String[]{jarName, dotName, dashName, "kritic-client-26.2-latest.jar"};
 
         status = "Downloading update...";
 
