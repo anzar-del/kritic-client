@@ -92,10 +92,9 @@ public class ModuleRegistry {
                 .addInt("hour", "Sky Hour (0-23)", 12, 0, 23));
 
         register(new KriticModule("block-outline", "Block Outline", Category.RENDERING,
-                "Real 3D custom-colored & custom-thickness wireframe outline for targeted blocks.", true, true, true)
+                "Razor-sharp 3D glowing neon wireframe outline for targeted blocks.", true, true, true)
                 .addInt("thickness", "Border Width", 2, 1, 5)
-                .addInt("fillAlpha", "Face Fill %", 14, 0, 60)
-                .addString("color", "Hex Color", "#4ADE80"));
+                .addString("color", "Hex Color", "#6EE7B7"));
 
         register(new KriticModule("item-physics", "Item Physics", Category.RENDERING,
                 "Ground-rest rotation speed preference for dropped items.", false, false, true)

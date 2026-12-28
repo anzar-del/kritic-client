@@ -345,10 +345,19 @@ public class KriticHudOverlay implements HudElement {
         }
     }
 
+    private static final int[][] BOX_EDGE_FACES = {
+            {0, 2}, {0, 5}, {0, 3}, {0, 4},
+            {1, 2}, {1, 5}, {1, 3}, {1, 4},
+            {2, 4}, {2, 5}, {3, 5}, {3, 4}
+    };
+
     /**
-     * Real 3D world-projected custom Block Outline with exact near-plane clipping,
-     * configurable thickness (1..5px), custom HSV color, and subtle face highlight fill.
-     * Vanilla black outline is cleanly hidden by LevelRendererMixin.
+     * Razor-sharp 3D neon Block Outline matching the reference screenshot:
+     *  - Fixed right-handed camera basis (up = right x forward, matching WorldProjection)
+     *  - Clean front-face edge visibility (no messy X-ray back lines or boxy screen fill)
+     *  - Triple-layer glowing edge: dark contrast shadow + vivid neon line + bright inner core
+     *  - Gap-free continuous Bresenham span rasterizer (smooth at every distance & angle)
+     *  - Vanilla thin black outline is suppressed by LevelRendererMixin
      */
     private void renderCustomBlockOutline(
             GuiGraphicsExtractor g,
@@ -368,22 +377,32 @@ public class KriticHudOverlay implements HudElement {
         if (bs.isAir()) return;
 
         VoxelShape shape = bs.getShape(mc.level, bp);
-        AABB box = (shape.isEmpty() ? new AABB(0, 0, 0, 1, 1, 1) : shape.bounds()).move(bp).inflate(0.004);
+        AABB box = (shape.isEmpty() ? new AABB(0, 0, 0, 1, 1, 1) : shape.bounds()).move(bp).inflate(0.0025);
 
         KriticModule mod = registry.get("block-outline");
         int thickness = mod != null ? Math.max(1, Math.min(5, mod.getInt("thickness", 2))) : 2;
-        int fillPct = mod != null ? Math.max(0, Math.min(60, mod.getInt("fillAlpha", 14))) : 14;
-        int rgb = KriticConfig.parseHexRgb(mod != null ? mod.getString("color", "#4ADE80") : "#4ADE80", 0x4ADE80);
-        int lineArgb = 0xF0000000 | rgb;
-        int glowArgb = 0x44000000 | rgb;
+        int rgb = KriticConfig.parseHexRgb(mod != null ? mod.getString("color", "#6EE7B7") : "#6EE7B7", 0x6EE7B7);
 
-        // Exact camera basis vectors matching WorldProjection.java
+        // Compute outer dark contrast tint, main neon color, and bright glowing inner core
+        int dr = Math.round(((rgb >> 16) & 0xFF) * 0.14f);
+        int dg = Math.round(((rgb >> 8) & 0xFF) * 0.14f);
+        int db = Math.round((rgb & 0xFF) * 0.14f);
+        int shadowArgb = 0xB8000000 | (dr << 16) | (dg << 8) | db;
+
+        int mainArgb = 0xFF000000 | rgb;
+
+        int cr = Math.min(255, ((rgb >> 16) & 0xFF) + Math.round((255 - ((rgb >> 16) & 0xFF)) * 0.58f));
+        int cg = Math.min(255, ((rgb >> 8) & 0xFF) + Math.round((255 - ((rgb >> 8) & 0xFF)) * 0.58f));
+        int cb = Math.min(255, (rgb & 0xFF) + Math.round((255 - (rgb & 0xFF)) * 0.58f));
+        int coreArgb = 0xF5000000 | (cr << 16) | (cg << 8) | cb;
+
+        // Exact right-handed camera basis vectors matching WorldProjection.java
         double yawRad = Math.toRadians(camYaw);
         double pitchRad = Math.toRadians(camPitch);
         double cosPitch = Math.cos(pitchRad);
         Vec3 forward = new Vec3(-Math.sin(yawRad) * cosPitch, -Math.sin(pitchRad), Math.cos(yawRad) * cosPitch);
-        Vec3 right = new Vec3(-Math.cos(yawRad), 0, -Math.sin(yawRad)).normalize();
-        Vec3 up = forward.cross(right).normalize();
+        Vec3 right = new Vec3(-Math.cos(yawRad), 0.0, -Math.sin(yawRad)).normalize();
+        Vec3 up = right.cross(forward).normalize();
 
         double tanHalfFov = Math.tan(Math.toRadians(Math.max(20.0, Math.min(130.0, fovDeg)) * 0.5));
         double halfH = screenH * 0.5;
@@ -404,9 +423,6 @@ public class KriticHudOverlay implements HudElement {
         double[] cx = new double[8];
         double[] cy = new double[8];
         double[] cz = new double[8];
-        int minSx = screenW, maxSx = 0, minSy = screenH, maxSy = 0;
-        int visibleCount = 0;
-
         for (int i = 0; i < 8; i++) {
             double rx = corners[i][0] - camPos.x;
             double ry = corners[i][1] - camPos.y;
@@ -414,34 +430,33 @@ public class KriticHudOverlay implements HudElement {
             cx[i] = rx * right.x + ry * right.y + rz * right.z;
             cy[i] = rx * up.x + ry * up.y + rz * up.z;
             cz[i] = rx * forward.x + ry * forward.y + rz * forward.z;
-            if (cz[i] > 0.08) {
-                int sx = (int) Math.round(halfW + (cx[i] / cz[i]) * focal);
-                int sy = (int) Math.round(halfH - (cy[i] / cz[i]) * focal);
-                minSx = Math.min(minSx, sx);
-                maxSx = Math.max(maxSx, sx);
-                minSy = Math.min(minSy, sy);
-                maxSy = Math.max(maxSy, sy);
-                visibleCount++;
-            }
         }
 
-        // Subtle soft translucent block aura tint when enabled
-        if (fillPct > 0 && visibleCount >= 4 && maxSx > minSx && maxSy > minSy) {
-            int fx0 = Math.max(0, minSx);
-            int fy0 = Math.max(0, minSy);
-            int fx1 = Math.min(screenW, maxSx);
-            int fy1 = Math.min(screenH, maxSy);
-            if (fx1 - fx0 < screenW * 0.85 && fy1 - fy0 < screenH * 0.85) {
-                int fillAlpha = Math.round(fillPct * 2.1f);
-                g.fill(fx0, fy0, fx1, fy1, (fillAlpha << 24) | rgb);
-            }
-        }
+        // Front-facing test for each of the 6 box faces (-Y, +Y, -Z, +Z, -X, +X)
+        boolean[] faceVisible = {
+                camPos.y < box.minY,
+                camPos.y > box.maxY,
+                camPos.z < box.minZ,
+                camPos.z > box.maxZ,
+                camPos.x < box.minX,
+                camPos.x > box.maxX
+        };
+        boolean anyFace = false;
+        for (boolean v : faceVisible) if (v) { anyFace = true; break; }
 
-        // Draw all 12 clipped wireframe edges
         double near = 0.08;
-        for (int[] e : BOX_EDGES) {
-            int a = e[0];
-            int b = e[1];
+        int[][] projected = new int[12][];
+        int edgeCount = 0;
+
+        for (int ei = 0; ei < BOX_EDGES.length; ei++) {
+            if (anyFace) {
+                int[] adj = BOX_EDGE_FACES[ei];
+                if (!faceVisible[adj[0]] && !faceVisible[adj[1]]) {
+                    continue;
+                }
+            }
+            int a = BOX_EDGES[ei][0];
+            int b = BOX_EDGES[ei][1];
             double ax = cx[a], ay = cy[a], az = cz[a];
             double bx = cx[b], by = cy[b], bz = cz[b];
             if (az < near && bz < near) continue;
@@ -467,28 +482,87 @@ public class KriticHudOverlay implements HudElement {
                     || (y0 < -40 && y1 < -40) || (y0 > screenH + 40 && y1 > screenH + 40)) {
                 continue;
             }
+            projected[edgeCount++] = new int[]{x0, y0, x1, y1};
+        }
 
-            // Soft outer glow pass for thicker crispness
-            if (thickness >= 2) {
-                drawThickLine(g, x0, y0, x1, y1, thickness + 2, glowArgb);
+        // Layer 1: crisp dark outer contrast shadow (pops cleanly on bright grass/snow/sky)
+        for (int i = 0; i < edgeCount; i++) {
+            int[] s = projected[i];
+            drawCrispLine(g, s[0], s[1], s[2], s[3], thickness + 2, shadowArgb);
+        }
+        // Layer 2: vivid neon main border
+        for (int i = 0; i < edgeCount; i++) {
+            int[] s = projected[i];
+            drawCrispLine(g, s[0], s[1], s[2], s[3], thickness, mainArgb);
+        }
+        // Layer 3: razor-sharp bright inner core highlight
+        if (thickness >= 2) {
+            for (int i = 0; i < edgeCount; i++) {
+                int[] s = projected[i];
+                drawCrispLine(g, s[0], s[1], s[2], s[3], 1, coreArgb);
             }
-            drawThickLine(g, x0, y0, x1, y1, thickness, lineArgb);
         }
     }
 
-    private void drawThickLine(GuiGraphicsExtractor g, int x0, int y0, int x1, int y1, int thick, int argb) {
-        int dx = x1 - x0;
-        int dy = y1 - y0;
-        int steps = Math.max(1, Math.min(280, Math.max(Math.abs(dx), Math.abs(dy))));
+    /**
+     * Gap-free continuous Bresenham line rasterizer with run-merged spans for fast,
+     * razor-sharp lines at every screen size (never dotted or dashed).
+     */
+    private void drawCrispLine(GuiGraphicsExtractor g, int x0, int y0, int x1, int y1, int thick, int argb) {
         int half = thick / 2;
-        int stride = Math.max(1, steps / 110);
-        for (int i = 0; i <= steps; i += stride) {
-            int px = x0 + (dx * i) / steps;
-            int py = y0 + (dy * i) / steps;
-            g.fill(px - half, py - half, px - half + thick, py - half + thick, argb);
+        int dx = Math.abs(x1 - x0);
+        int dy = Math.abs(y1 - y0);
+        if (dx + dy > 2800) {
+            return;
         }
-        // Guarantee exact end pixel
-        g.fill(x1 - half, y1 - half, x1 - half + thick, y1 - half + thick, argb);
+        int sx = x0 < x1 ? 1 : -1;
+        int sy = y0 < y1 ? 1 : -1;
+        int err = dx - dy;
+
+        int x = x0;
+        int y = y0;
+        boolean horizMajor = dx >= dy;
+        int runStartX = x;
+        int runStartY = y;
+        int lastX = x;
+        int lastY = y;
+
+        while (true) {
+            if (x == x1 && y == y1) {
+                flushSpan(g, runStartX, runStartY, x, y, half, thick, argb);
+                break;
+            }
+            int e2 = 2 * err;
+            int nextX = x;
+            int nextY = y;
+            if (e2 > -dy) {
+                err -= dy;
+                nextX += sx;
+            }
+            if (e2 < dx) {
+                err += dx;
+                nextY += sy;
+            }
+
+            boolean sameRun = horizMajor ? (nextY == runStartY) : (nextX == runStartX);
+            if (!sameRun) {
+                flushSpan(g, runStartX, runStartY, lastX, lastY, half, thick, argb);
+                runStartX = nextX;
+                runStartY = nextY;
+            }
+            x = nextX;
+            y = nextY;
+            lastX = x;
+            lastY = y;
+        }
+    }
+
+    private void flushSpan(GuiGraphicsExtractor g, int ax, int ay, int bx, int by, int half, int thick, int argb) {
+        int minX = Math.min(ax, bx) - half;
+        int minY = Math.min(ay, by) - half;
+        int maxX = Math.max(ax, bx) - half + thick;
+        int maxY = Math.max(ay, by) - half + thick;
+        g.fill(minX, minY, maxX, maxY, argb);
     }
 
     /**
