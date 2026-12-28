@@ -32,7 +32,7 @@ jobs:
 
       - name: Generate update manifest (version.json)
         run: |
-          JAR=$(ls build/libs/kritic-client-*.jar | grep -vE '-(sources|dev)\.jar$' | head -n 1)
+          JAR=$(ls build/libs/kritic-client-*.jar | grep -vE -- '-(sources|dev)\.jar$' | head -n 1)
           JAR_NAME="kritic-client-1.21.11-latest.jar"
           cp "$JAR" "build/libs/$JAR_NAME"
           SHA256=$(sha256sum "build/libs/$JAR_NAME" | awk '{print $1}')
