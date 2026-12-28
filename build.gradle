@@ -13,6 +13,12 @@ base {
 repositories {
     mavenCentral()
     maven { url = 'https://maven.fabricmc.net/' }
+    maven {
+        url = 'https://api.modrinth.com/maven'
+        content {
+            includeGroup 'maven.modrinth'
+        }
+    }
 }
 
 dependencies {
@@ -20,6 +26,9 @@ dependencies {
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
     implementation 'com.google.code.gson:gson:2.11.0'
+    implementation 'maven.modrinth:mcef-modern:0.3.3+mc26.2.jcef146.0.10'
+    include 'maven.modrinth:mcef-modern:0.3.3+mc26.2.jcef146.0.10'
+    compileOnly 'me.friwi:jcef-api:jcef-d3de827+cef-146.0.10+g8219561+chromium-146.0.7680.179'
 }
 
 processResources {

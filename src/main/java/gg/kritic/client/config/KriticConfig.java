@@ -40,10 +40,17 @@ public class KriticConfig {
     public String boxStyle = "rounded";      // "rounded", "rounded-square", "square"
     public String activeProfile = "Default";
 
-    // Global Kritic Chat & Doomscroller settings
-    public String chatServerUrl = "https://ais-pre-2njl3dfono6htqgd5tv6bg-1051650402980.asia-southeast1.run.app";
+    // Global Kritic Chat & Frameless In-Window YouTube Shorts HUD settings
+    public static final String PRE_CHAT_URL = "https://ais-pre-2njl3dfono6htqgd5tv6bg-1051650402980.asia-southeast1.run.app";
+    public static final String LIVE_CHAT_URL = "https://ais-dev-2njl3dfono6htqgd5tv6bg-1051650402980.asia-southeast1.run.app";
+    public String chatServerUrl = PRE_CHAT_URL;
     public String chatRegion = "Global";
     public List<String> doomscrollLinks = new ArrayList<>();
+    public boolean shortsHudPinned = false;
+    public float shortsX = 0.02f;
+    public float shortsY = 0.14f;
+    public int shortsW = 200;
+    public int shortsH = 356;
 
     public Map<String, HudPosition> hudLayout = new LinkedHashMap<>();
     public Map<String, ModuleState> modules = new LinkedHashMap<>();
@@ -229,6 +236,21 @@ public class KriticConfig {
                     }
                     if (loaded.activeProfile == null || loaded.activeProfile.isBlank()) {
                         loaded.activeProfile = "Default";
+                    }
+                    if (loaded.chatServerUrl == null || loaded.chatServerUrl.isBlank()) {
+                        loaded.chatServerUrl = PRE_CHAT_URL;
+                    }
+                    if (Float.isNaN(loaded.shortsX) || loaded.shortsX < 0f || loaded.shortsX > 0.95f) {
+                        loaded.shortsX = 0.02f;
+                    }
+                    if (Float.isNaN(loaded.shortsY) || loaded.shortsY < 0f || loaded.shortsY > 0.95f) {
+                        loaded.shortsY = 0.14f;
+                    }
+                    if (loaded.shortsW < 120 || loaded.shortsW > 1280) {
+                        loaded.shortsW = 200;
+                    }
+                    if (loaded.shortsH < 180 || loaded.shortsH > 1280) {
+                        loaded.shortsH = 356;
                     }
                     for (Waypoint wp : loaded.waypoints) {
                         if (wp != null && (wp.serverId == null || wp.serverId.isBlank())) {

@@ -364,6 +364,18 @@ public class KriticHudOverlay implements HudElement {
         // 4) Draggable / resizable HUD modules
         renderAllModules(graphics, mc, screenWidth, screenHeight, camYaw, false);
 
+        // 4b) Pinned frameless, borderless, cornerless live YouTube Shorts HUD
+        if (config.shortsHudPinned && !(mc.gui.screen() instanceof gg.kritic.client.gui.KriticDoomscrollScreen)) {
+            int sw = Math.max(120, Math.min(screenWidth, config.shortsW));
+            int sh = Math.max(180, Math.min(screenHeight, config.shortsH));
+            int sx = Math.round(config.shortsX * Math.max(1, screenWidth - sw));
+            int sy = Math.round(config.shortsY * Math.max(1, screenHeight - sh));
+            sx = Math.max(0, Math.min(Math.max(0, screenWidth - sw), sx));
+            sy = Math.max(0, Math.min(Math.max(0, screenHeight - sh), sy));
+            gg.kritic.client.shorts.KriticShortsBrowser.ensureStarted(sw, sh);
+            gg.kritic.client.shorts.KriticShortsBrowser.renderTexture(graphics, sx, sy, sw, sh);
+        }
+
         // 5) Custom Crosshair Editor overlay
         if (registry.isEnabled("crosshair-editor")) {
             renderCustomCrosshair(graphics, screenWidth / 2, screenHeight / 2);

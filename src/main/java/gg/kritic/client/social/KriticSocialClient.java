@@ -79,14 +79,87 @@ public final class KriticSocialClient {
         return "Singleplayer";
     }
 
-    private static String baseUrl(KriticConfig config) {
-        String u = config.chatServerUrl == null ? "" : config.chatServerUrl.trim();
+    private static volatile String workingBaseUrl = KriticConfig.PRE_CHAT_URL;
+
+    private static List<String> candidateBases(KriticConfig config) {
+        List<String> list = new ArrayList<>();
+        addCandidate(list, workingBaseUrl);
+        addCandidate(list, config.chatServerUrl);
+        addCandidate(list, KriticConfig.PRE_CHAT_URL);
+        addCandidate(list, KriticConfig.LIVE_CHAT_URL);
+        return list;
+    }
+
+    private static void addCandidate(List<String> list, String raw) {
+        if (raw == null) return;
+        String u = raw.trim();
         while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
-        return u;
+        if (validBase(u) && !list.contains(u)) {
+            list.add(u);
+        }
     }
 
     private static boolean validBase(String url) {
         return url.startsWith("https://") || url.startsWith("http://localhost") || url.startsWith("http://127.0.0.1");
+    }
+
+    private static boolean looksLikeJson(HttpResponse<String> resp) {
+        if (resp == null || resp.statusCode() < 200 || resp.statusCode() >= 300) return false;
+        String ct = resp.headers().firstValue("content-type").orElse("").toLowerCase(java.util.Locale.ROOT);
+        String body = resp.body() == null ? "" : resp.body().trim();
+        if (body.isEmpty() || body.startsWith("<")) return false;
+        return ct.contains("application/json") || body.startsWith("{") || body.startsWith("[");
+    }
+
+    private static HttpResponse<String> getWithFailover(KriticConfig config, String pathAndQuery) throws Exception {
+        Exception lastEx = null;
+        HttpResponse<String> lastResp = null;
+        for (String base : candidateBases(config)) {
+            try {
+                HttpRequest req = HttpRequest.newBuilder()
+                        .uri(URI.create(base + pathAndQuery))
+                        .timeout(Duration.ofSeconds(8))
+                        .header("Accept", "application/json")
+                        .GET()
+                        .build();
+                HttpResponse<String> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+                if (looksLikeJson(resp)) {
+                    workingBaseUrl = base;
+                    return resp;
+                }
+                lastResp = resp;
+            } catch (Exception ex) {
+                lastEx = ex;
+            }
+        }
+        if (lastResp != null) return lastResp;
+        throw lastEx != null ? lastEx : new RuntimeException("No reachable Kritic Chat server");
+    }
+
+    private static HttpResponse<String> postWithFailover(KriticConfig config, String path, String jsonBody) throws Exception {
+        Exception lastEx = null;
+        HttpResponse<String> lastResp = null;
+        for (String base : candidateBases(config)) {
+            try {
+                HttpRequest req = HttpRequest.newBuilder()
+                        .uri(URI.create(base + path))
+                        .timeout(Duration.ofSeconds(8))
+                        .header("Accept", "application/json")
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8))
+                        .build();
+                HttpResponse<String> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+                if (looksLikeJson(resp)) {
+                    workingBaseUrl = base;
+                    return resp;
+                }
+                lastResp = resp;
+            } catch (Exception ex) {
+                lastEx = ex;
+            }
+        }
+        if (lastResp != null) return lastResp;
+        throw lastEx != null ? lastEx : new RuntimeException("No reachable Kritic Chat server");
     }
 
     public static void tickHeartbeat(KriticConfig config) {
@@ -97,8 +170,7 @@ public final class KriticSocialClient {
     }
 
     public static void sendHeartbeatAsync(KriticConfig config) {
-        String base = baseUrl(config);
-        if (!validBase(base)) {
+        if (candidateBases(config).isEmpty()) {
             connected = false;
             connectionStatus = "Chat URL not set";
             return;
@@ -112,19 +184,15 @@ public final class KriticSocialClient {
             body.addProperty("user", user);
             body.addProperty("region", region);
             body.addProperty("status", status);
-            HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create(base + "/api/kritic-chat/heartbeat"))
-                    .timeout(Duration.ofSeconds(8))
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(GSON.toJson(body), StandardCharsets.UTF_8))
-                    .build();
-            HttpResponse<String> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
+            HttpResponse<String> resp = postWithFailover(config, "/api/kritic-chat/heartbeat", GSON.toJson(body));
+            if (looksLikeJson(resp)) {
                 connected = true;
                 connectionStatus = "Online · " + region;
             } else {
                 connected = false;
-                connectionStatus = "Offline (HTTP " + resp.statusCode() + ")";
+                connectionStatus = resp.statusCode() == 404
+                        ? "Chat offline — publish app or set chatServerUrl"
+                        : "Chat offline (HTTP " + resp.statusCode() + ")";
             }
         });
     }
@@ -135,8 +203,7 @@ public final class KriticSocialClient {
         if (!BUSY.compareAndSet(false, true)) return;
         lastPollMs = now;
 
-        String base = baseUrl(config);
-        if (!validBase(base)) {
+        if (candidateBases(config).isEmpty()) {
             BUSY.set(false);
             connected = false;
             connectionStatus = "Chat URL not set";
@@ -145,40 +212,32 @@ public final class KriticSocialClient {
         String user = currentUsername();
         Thread t = new Thread(() -> {
             try {
-                // 1) Sync state (users, friends, requests, groups)
-                String stateUrl = base + "/api/kritic-chat/state?user=" + enc(user);
-                HttpRequest stateReq = HttpRequest.newBuilder()
-                        .uri(URI.create(stateUrl))
-                        .timeout(Duration.ofSeconds(8))
-                        .GET()
-                        .build();
-                HttpResponse<String> stateResp = HTTP.send(stateReq, HttpResponse.BodyHandlers.ofString());
-                if (stateResp.statusCode() == 200) {
+                // 1) Sync state (users, friends, requests, groups) with automatic failover
+                HttpResponse<String> stateResp = getWithFailover(config, "/api/kritic-chat/state?user=" + enc(user));
+                if (looksLikeJson(stateResp)) {
                     parseState(stateResp.body());
                     connected = true;
                     connectionStatus = "Online · " + allUsers.stream().filter(ChatUser::online).count() + " active";
                 } else {
                     connected = false;
-                    connectionStatus = "Server HTTP " + stateResp.statusCode();
+                    connectionStatus = stateResp.statusCode() == 404
+                            ? "Publish app to activate chat (404)"
+                            : "Chat auth/HTTP " + stateResp.statusCode();
+                    return;
                 }
 
                 // 2) Fetch active conversation messages
                 if (scope != null && target != null && !target.isBlank()) {
-                    String msgUrl = base + "/api/kritic-chat/messages?scope=" + enc(scope)
+                    String msgPath = "/api/kritic-chat/messages?scope=" + enc(scope)
                             + "&target=" + enc(target) + "&user=" + enc(user);
-                    HttpRequest msgReq = HttpRequest.newBuilder()
-                            .uri(URI.create(msgUrl))
-                            .timeout(Duration.ofSeconds(8))
-                            .GET()
-                            .build();
-                    HttpResponse<String> msgResp = HTTP.send(msgReq, HttpResponse.BodyHandlers.ofString());
-                    if (msgResp.statusCode() == 200) {
+                    HttpResponse<String> msgResp = getWithFailover(config, msgPath);
+                    if (looksLikeJson(msgResp)) {
                         parseMessages(msgResp.body());
                     }
                 }
             } catch (Exception ex) {
                 connected = false;
-                connectionStatus = "Offline (check server URL)";
+                connectionStatus = "Offline (check Wi-Fi)";
             } finally {
                 BUSY.set(false);
             }
@@ -188,9 +247,8 @@ public final class KriticSocialClient {
     }
 
     public static void sendMessageAsync(KriticConfig config, String scope, String target, String text, Runnable onDone) {
-        String base = baseUrl(config);
         String trimmed = text == null ? "" : text.trim();
-        if (!validBase(base) || trimmed.isEmpty() || target == null || target.isBlank()) return;
+        if (candidateBases(config).isEmpty() || trimmed.isEmpty() || target == null || target.isBlank()) return;
         String user = currentUsername();
 
         runAsync(() -> {
@@ -199,14 +257,8 @@ public final class KriticSocialClient {
             body.addProperty("scope", scope);
             body.addProperty("target", target);
             body.addProperty("text", trimmed);
-            HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create(base + "/api/kritic-chat/messages"))
-                    .timeout(Duration.ofSeconds(8))
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(GSON.toJson(body), StandardCharsets.UTF_8))
-                    .build();
-            HttpResponse<String> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
+            HttpResponse<String> resp = postWithFailover(config, "/api/kritic-chat/messages", GSON.toJson(body));
+            if (looksLikeJson(resp)) {
                 lastPollMs = 0L;
                 pollAsync(config, scope, target, true);
                 if (onDone != null) onDone.run();
@@ -215,49 +267,34 @@ public final class KriticSocialClient {
     }
 
     public static void sendFriendRequestAsync(KriticConfig config, String toUser) {
-        String base = baseUrl(config);
-        if (!validBase(base) || toUser == null || toUser.isBlank()) return;
+        if (candidateBases(config).isEmpty() || toUser == null || toUser.isBlank()) return;
         String me = currentUsername();
         runAsync(() -> {
             JsonObject body = new JsonObject();
             body.addProperty("from", me);
             body.addProperty("to", toUser.trim());
-            HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create(base + "/api/kritic-chat/friends/request"))
-                    .timeout(Duration.ofSeconds(8))
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(GSON.toJson(body), StandardCharsets.UTF_8))
-                    .build();
-            HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            postWithFailover(config, "/api/kritic-chat/friends/request", GSON.toJson(body));
             lastPollMs = 0L;
             pollAsync(config, "public", "general", true);
         });
     }
 
     public static void respondFriendRequestAsync(KriticConfig config, String fromUser, boolean accept) {
-        String base = baseUrl(config);
-        if (!validBase(base) || fromUser == null || fromUser.isBlank()) return;
+        if (candidateBases(config).isEmpty() || fromUser == null || fromUser.isBlank()) return;
         String me = currentUsername();
         runAsync(() -> {
             JsonObject body = new JsonObject();
             body.addProperty("user", me);
             body.addProperty("from", fromUser.trim());
             body.addProperty("accept", accept);
-            HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create(base + "/api/kritic-chat/friends/respond"))
-                    .timeout(Duration.ofSeconds(8))
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(GSON.toJson(body), StandardCharsets.UTF_8))
-                    .build();
-            HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            postWithFailover(config, "/api/kritic-chat/friends/respond", GSON.toJson(body));
             lastPollMs = 0L;
             pollAsync(config, "public", "general", true);
         });
     }
 
     public static void createGroupAsync(KriticConfig config, String groupName, List<String> members) {
-        String base = baseUrl(config);
-        if (!validBase(base) || groupName == null || groupName.trim().isEmpty()) return;
+        if (candidateBases(config).isEmpty() || groupName == null || groupName.trim().isEmpty()) return;
         String me = currentUsername();
         runAsync(() -> {
             JsonObject body = new JsonObject();
@@ -266,13 +303,7 @@ public final class KriticSocialClient {
             JsonArray arr = new JsonArray();
             for (String m : members) arr.add(m);
             body.add("members", arr);
-            HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create(base + "/api/kritic-chat/groups"))
-                    .timeout(Duration.ofSeconds(8))
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(GSON.toJson(body), StandardCharsets.UTF_8))
-                    .build();
-            HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            postWithFailover(config, "/api/kritic-chat/groups", GSON.toJson(body));
             lastPollMs = 0L;
             pollAsync(config, "public", "general", true);
         });
