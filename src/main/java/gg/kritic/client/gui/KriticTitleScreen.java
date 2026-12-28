@@ -245,7 +245,7 @@ public class KriticTitleScreen extends Screen {
                 case "top_settings" -> this.minecraft.gui.setScreen(
                         new KriticClickGuiScreen(config, registry, hudOverlay, KriticClickGuiScreen.Tab.SETTINGS));
                 case "options", "top_options" -> this.minecraft.gui.setScreen(
-                        new OptionsScreen(this, this.minecraft.options));
+                        new OptionsScreen(this, this.minecraft.options, false));
                 case "quit", "top_quit" -> this.minecraft.stop();
             }
             return true;
