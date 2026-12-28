@@ -83,15 +83,17 @@ public class KriticTitleScreen extends Screen {
 
         // Center stacked main buttons (clean dark minimalist stack — no Store!)
         int bw = 196;
-        int bh = 28;
-        int gap = 7;
-        int startY = cy - 42;
+        int bh = 26;
+        int gap = 6;
+        int startY = cy - 60;
 
         buttons.add(new ActionRect("singleplayer", "Singleplayer", cx - bw / 2, startY, bw, bh));
         startY += bh + gap;
         buttons.add(new ActionRect("multiplayer", "Multiplayer", cx - bw / 2, startY, bw, bh));
         startY += bh + gap;
         buttons.add(new ActionRect("mods", "Kritic Mods", cx - bw / 2, startY, bw, bh));
+        startY += bh + gap;
+        buttons.add(new ActionRect("chat", "Chat With Friends", cx - bw / 2, startY, bw, bh));
         startY += bh + gap;
         buttons.add(new ActionRect("options", "Options...", cx - bw / 2, startY, bw, bh));
 
@@ -182,7 +184,7 @@ public class KriticTitleScreen extends Screen {
 
         // Clean floating Kritic Client emblem & title (no boxy rectangle behind it!)
         int cx = this.width / 2;
-        int logoY = this.height / 2 - 84;
+        int logoY = this.height / 2 - 96;
         drawKriticLogo(g, cx - 56, logoY + 3, accent);
         g.text(font, "KRITIC", cx - 34, logoY - 1, TEXT, true);
         g.text(font, "CLIENT", cx - 34 + font.width("KRITIC "), logoY - 1, MUTED, true);
@@ -284,6 +286,7 @@ public class KriticTitleScreen extends Screen {
                 case "multiplayer" -> this.minecraft.gui.setScreen(new JoinMultiplayerScreen(this));
                 case "mods", "top_mods" -> this.minecraft.gui.setScreen(
                         new KriticClickGuiScreen(config, registry, hudOverlay, KriticClickGuiScreen.Tab.MODULES));
+                case "chat" -> this.minecraft.gui.setScreen(new KriticChatScreen(config, this));
                 case "top_settings" -> this.minecraft.gui.setScreen(
                         new KriticClickGuiScreen(config, registry, hudOverlay, KriticClickGuiScreen.Tab.SETTINGS));
                 case "options", "top_options" -> this.minecraft.gui.setScreen(
@@ -312,6 +315,10 @@ public class KriticTitleScreen extends Screen {
                 g.fill(cx + 1, cy - 4, cx + 4, cy - 1, col);
                 g.fill(cx - 4, cy + 1, cx - 1, cy + 4, col);
                 g.fill(cx + 1, cy + 1, cx + 4, cy + 4, col);
+            }
+            case "chat" -> {
+                g.fill(cx - 4, cy - 3, cx + 4, cy + 2, col);
+                g.fill(cx - 2, cy + 2, cx, cy + 4, col);
             }
             default -> {
                 g.fill(cx - 3, cy - 3, cx + 3, cy + 3, col);

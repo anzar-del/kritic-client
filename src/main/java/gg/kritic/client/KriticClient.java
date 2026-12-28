@@ -8,6 +8,7 @@ import gg.kritic.client.gui.KriticTitleScreen;
 import gg.kritic.client.hud.KriticHudOverlay;
 import gg.kritic.client.module.KriticModule;
 import gg.kritic.client.module.ModuleRegistry;
+import gg.kritic.client.social.KriticSocialClient;
 import gg.kritic.client.update.KriticAutoUpdater;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -41,6 +42,7 @@ public class KriticClient implements ClientModInitializer {
     private static KeyMapping toggleWaypointsKey;
 
     private static Integer savedFovBeforeZoom = null;
+    private static Integer savedFpsBeforeUnfocus = null;
 
     @Override
     public void onInitializeClient() {
@@ -72,6 +74,27 @@ public class KriticClient implements ClientModInitializer {
         );
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            // Keep global Kritic Chat presence live across servers AND Home Screen
+            if (registry.isEnabled("kritic-chat")) {
+                KriticSocialClient.tickHeartbeat(config);
+            }
+
+            // Smart FPS Saver: cap background FPS while window is unfocused
+            KriticModule fpsMod = registry.get("fps-limiter");
+            boolean unfocused = !client.isWindowActive();
+            if (fpsMod != null && fpsMod.enabled && unfocused) {
+                if (savedFpsBeforeUnfocus == null) {
+                    savedFpsBeforeUnfocus = client.options.framerateLimit().get();
+                }
+                int cap = Math.max(10, Math.min(60, fpsMod.getInt("unfocusedFps", 30)));
+                if (client.options.framerateLimit().get() != cap) {
+                    client.options.framerateLimit().set(cap);
+                }
+            } else if (savedFpsBeforeUnfocus != null) {
+                client.options.framerateLimit().set(savedFpsBeforeUnfocus);
+                savedFpsBeforeUnfocus = null;
+            }
+
             // Custom Kritic Opening / Home Screen (must run before player == null check)
             if (config.customTitleScreen && client.gui.screen() instanceof TitleScreen) {
                 client.gui.setScreen(new KriticTitleScreen(config, registry, hudOverlay));

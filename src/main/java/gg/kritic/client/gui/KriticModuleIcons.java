@@ -331,6 +331,78 @@ public final class KriticModuleIcons {
                 g.fill(cx - 3, cy - 6, cx + 3, cy - 1, col);
                 g.fill(cx - 1, cy - 8, cx + 1, cy - 6, col);
             }
+            case "player-radar" -> { // Radar rings + ping dot
+                g.fill(cx - 7, cy - 7, cx + 7, cy - 6, dim);
+                g.fill(cx - 7, cy + 6, cx + 7, cy + 7, dim);
+                g.fill(cx - 7, cy - 7, cx - 6, cy + 7, dim);
+                g.fill(cx + 6, cy - 7, cx + 7, cy + 7, dim);
+                g.fill(cx - 4, cy - 4, cx + 4, cy + 4, dim);
+                g.fill(cx - 1, cy - 1, cx + 1, cy + 1, col);
+                g.fill(cx + 3, cy - 5, cx + 5, cy - 3, col);
+                g.fill(cx - 5, cy + 2, cx - 3, cy + 4, 0xCCFFFFFF);
+            }
+            case "gapple-counter" -> { // Classic apple silhouette
+                g.fill(cx - 1, cy - 7, cx + 1, cy - 4, 0xCCFFFFFF);
+                g.fill(cx + 1, cy - 6, cx + 4, cy - 5, col);
+                g.fill(cx - 5, cy - 4, cx + 5, cy + 4, col);
+                g.fill(cx - 6, cy - 2, cx + 6, cy + 2, col);
+                g.fill(cx - 3, cy + 4, cx + 3, cy + 6, col);
+                g.fill(cx - 3, cy - 2, cx - 1, cy, bg);
+            }
+            case "death-waypoint" -> { // Skull marker
+                g.fill(cx - 5, cy - 6, cx + 5, cy + 2, col);
+                g.fill(cx - 3, cy + 2, cx + 3, cy + 6, col);
+                g.fill(cx - 3, cy - 3, cx - 1, cy, bg);
+                g.fill(cx + 1, cy - 3, cx + 3, cy, bg);
+                g.fill(cx - 1, cy + 2, cx, cy + 5, bg);
+                g.fill(cx + 1, cy + 2, cx + 2, cy + 5, bg);
+            }
+            case "enchant-preview" -> { // Enchanted book with sparkle
+                g.fill(cx - 6, cy - 5, cx + 6, cy + 6, col);
+                g.fill(cx - 4, cy - 3, cx + 4, cy + 4, bg);
+                g.fill(cx - 2, cy - 1, cx + 2, cy, col);
+                g.fill(cx - 2, cy + 1, cx + 1, cy + 2, 0xCCFFFFFF);
+                g.fill(cx + 4, cy - 7, cx + 5, cy - 3, col);
+                g.fill(cx + 2, cy - 5, cx + 7, cy - 4, col);
+            }
+            case "kritic-chat" -> { // Speech bubble with dots
+                g.fill(cx - 7, cy - 5, cx + 7, cy + 3, col);
+                g.fill(cx - 4, cy + 3, cx - 1, cy + 6, col);
+                g.fill(cx - 4, cy - 2, cx - 2, cy, bg);
+                g.fill(cx - 1, cy - 2, cx + 1, cy, bg);
+                g.fill(cx + 2, cy - 2, cx + 4, cy, bg);
+            }
+            case "doomscroller" -> { // Vertical phone play card
+                g.fill(cx - 5, cy - 7, cx + 5, cy + 7, dim);
+                g.fill(cx - 5, cy - 7, cx + 5, cy - 6, col);
+                g.fill(cx - 5, cy + 6, cx + 5, cy + 7, col);
+                g.fill(cx - 5, cy - 7, cx - 4, cy + 7, col);
+                g.fill(cx + 4, cy - 7, cx + 5, cy + 7, col);
+                g.fill(cx - 2, cy - 3, cx - 1, cy + 3, col);
+                g.fill(cx - 1, cy - 2, cx + 1, cy + 2, col);
+                g.fill(cx + 1, cy - 1, cx + 3, cy + 1, col);
+            }
+            case "fps-limiter" -> { // Power / frame gauge
+                g.fill(cx - 6, cy - 4, cx + 6, cy + 5, dim);
+                g.fill(cx - 6, cy - 4, cx + 6, cy - 3, col);
+                g.fill(cx - 6, cy + 4, cx + 6, cy + 5, col);
+                g.fill(cx - 6, cy - 4, cx - 5, cy + 5, col);
+                g.fill(cx + 5, cy - 4, cx + 6, cy + 5, col);
+                g.fill(cx - 1, cy - 6, cx + 1, cy + 1, col);
+            }
+            case "fast-math-hud" -> { // Turbo bolt
+                g.fill(cx, cy - 7, cx + 4, cy - 2, col);
+                g.fill(cx - 3, cy - 2, cx + 3, cy, col);
+                g.fill(cx - 2, cy, cx + 4, cy + 2, col);
+                g.fill(cx - 3, cy + 2, cx + 1, cy + 7, col);
+            }
+            case "particle-culler" -> { // Clean crossed-out sparkle
+                g.fill(cx - 1, cy - 6, cx + 1, cy + 6, dim);
+                g.fill(cx - 6, cy - 1, cx + 6, cy + 1, dim);
+                for (int i = -6; i <= 6; i++) {
+                    g.fill(cx + i, cy + i, cx + i + 1, cy + i + 1, col);
+                }
+            }
             default -> {
                 g.fill(cx - 6, cy - 6, cx + 6, cy + 6, dim);
                 g.fill(cx - 6, cy - 6, cx + 6, cy - 5, col);

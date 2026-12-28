@@ -50,7 +50,9 @@ public class ModuleRegistry {
                 .addInt("gap", "Slot Gap (px)", 2, 0, 10));
 
         register(new KriticModule("potion-effects", "Effect Timer", Category.HUD,
-                "Translucent status effects panel with icons, amplifiers, and durations.", true, false, true)
+                "Clean potion icons with countdown timers and live shrinking duration bars.", true, true, true)
+                .addBool("showNames", "Show Effect Names", false)
+                .addBool("showBar", "Show Duration Bar", true)
                 .addBool("compact", "Compact Layout", false));
 
         register(new KriticModule("smooth-zoom", "Zoom", Category.HUD,
@@ -141,10 +143,12 @@ public class ModuleRegistry {
                 .addInt("bgOpacity", "Background %", 35, 0, 100));
 
         register(new KriticModule("totem-counter", "Totem Tracker", Category.COMBAT,
-                "Counts Totems of Undying in inventory and offhand.", false, false, true));
+                "Floating Totem of Undying icon with bold overlaid count.", false, true, true)
+                .addBool("showBg", "Show Background", false));
 
         register(new KriticModule("pearl-counter", "Pearl Tracker", Category.COMBAT,
-                "Counts Ender Pearls currently in your inventory.", false, false, true));
+                "Floating Ender Pearl icon with bold overlaid count.", false, false, true)
+                .addBool("showBg", "Show Background", false));
 
         register(new KriticModule("target-hud", "Target Display", Category.COMBAT,
                 "Shows name and health of the entity under your crosshair.", false, true, true));
@@ -207,6 +211,40 @@ public class ModuleRegistry {
 
         register(new KriticModule("saturation-hud", "Food & Sat", Category.HUD,
                 "Shows exact hunger points and hidden saturation level.", false, false, true));
+
+        // --- New PvP, Utility, Social & Performance Pack ---
+        register(new KriticModule("player-radar", "Nearby Players", Category.COMBAT,
+                "Live radar pill showing nearby players, distance, and direction arrow.", false, true, true)
+                .addInt("range", "Scan Range (m)", 96, 32, 160));
+
+        register(new KriticModule("gapple-counter", "Gapple Count", Category.COMBAT,
+                "Floating Golden Apple icon with bold count (plus optional God Apple).", false, true, true)
+                .addBool("showEnchanted", "Show God Apples", true)
+                .addBool("showBg", "Show Background", false));
+
+        register(new KriticModule("death-waypoint", "Death Point", Category.HUD,
+                "Automatically drops a per-server waypoint at your last death coordinates.", true, true, true)
+                .addString("color", "Pin Color", "#EF4444"));
+
+        register(new KriticModule("enchant-preview", "Enchant Peek", Category.HUD,
+                "Shows free bonus enchantment odds beside the Enchanting Table GUI.", true, true, true));
+
+        register(new KriticModule("kritic-chat", "Kritic Chat", Category.HUD,
+                "Global cross-region chat with friends, DMs, public channels, and group chats.", true, true, true));
+
+        register(new KriticModule("doomscroller", "Shorts Feed", Category.HUD,
+                "Lightweight zero-lag YouTube Shorts scroller (DrDonut inspired).", true, true, true));
+
+        register(new KriticModule("fps-limiter", "Smart FPS Saver", Category.MEMORY,
+                "Caps background FPS when Minecraft is unfocused to stop GPU lag & heat.", true, true, true)
+                .addInt("unfocusedFps", "Unfocused Cap", 30, 10, 60));
+
+        register(new KriticModule("fast-math-hud", "Turbo Optimizer", Category.MEMORY,
+                "Adapts minimap & blur refresh rate dynamically during FPS dips for smoother play.", true, true, true)
+                .addBool("smartMapTick", "Adaptive Map Tick", true));
+
+        register(new KriticModule("particle-culler", "No Lag FX", Category.MEMORY,
+                "Simplifies outline shadow passes and HUD fx overhead for max FPS.", false, true, true));
     }
 
     private void register(KriticModule mod) {

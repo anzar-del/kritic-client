@@ -371,9 +371,21 @@ public class KriticClickGuiScreen extends Screen {
             py += 26;
         }
 
-        // Bottom SAVE PROFILE + EDIT HUD LAYOUT buttons
+        // Bottom social & quick-action buttons: CHAT, SHORTS, SAVE PROFILE, EDIT HUD
         int editY = winY + winH - 30;
         int saveY = editY - 26;
+        int shortsY = saveY - 26;
+        int chatY = shortsY - 26;
+
+        boolean chatHover = hit(mouseX, mouseY, sx, chatY, sw, 20);
+        drawStyledBox(g, sx, chatY, sw, 20, chatHover ? 0xFF334E68 : 0xFF233245, chatHover ? 0xFF38BDF8 : 0xFF2B6080);
+        String chatLbl = "CHAT FRIENDS";
+        g.text(font, chatLbl, sx + (sw - font.width(chatLbl)) / 2, chatY + 6, TEXT, true);
+
+        boolean shortsHover = hit(mouseX, mouseY, sx, shortsY, sw, 20);
+        drawStyledBox(g, sx, shortsY, sw, 20, shortsHover ? 0xFF5A1D24 : 0xFF2A1619, shortsHover ? 0xFFEF4444 : 0xFF7F1D1D);
+        String shortsLbl = "▶ SHORTS";
+        g.text(font, shortsLbl, sx + (sw - font.width(shortsLbl)) / 2, shortsY + 6, shortsHover ? TEXT : 0xFFFCA5A5, true);
 
         boolean saveHover = hit(mouseX, mouseY, sx, saveY, sw, 20);
         String saveLbl = System.currentTimeMillis() < saveFeedbackUntilMs ? saveFeedback : "SAVE PROFILE";
@@ -926,6 +938,20 @@ public class KriticClickGuiScreen extends Screen {
 
         int editY = winY + winH - 30;
         int saveY = editY - 26;
+        int shortsY = saveY - 26;
+        int chatY = shortsY - 26;
+        if (hit(mouseX, mouseY, sx, chatY, sw, 20)) {
+            if (this.minecraft != null) {
+                this.minecraft.gui.setScreen(new KriticChatScreen(config, this));
+            }
+            return true;
+        }
+        if (hit(mouseX, mouseY, sx, shortsY, sw, 20)) {
+            if (this.minecraft != null) {
+                this.minecraft.gui.setScreen(new KriticDoomscrollScreen(config, this));
+            }
+            return true;
+        }
         if (hit(mouseX, mouseY, sx, saveY, sw, 20)) {
             registry.saveToConfig(config);
             saveFeedback = "SAVED!";

@@ -40,6 +40,11 @@ public class KriticConfig {
     public String boxStyle = "rounded";      // "rounded", "rounded-square", "square"
     public String activeProfile = "Default";
 
+    // Global Kritic Chat & Doomscroller settings
+    public String chatServerUrl = "https://ais-pre-2njl3dfono6htqgd5tv6bg-1051650402980.asia-southeast1.run.app";
+    public String chatRegion = "Global";
+    public List<String> doomscrollLinks = new ArrayList<>();
+
     public Map<String, HudPosition> hudLayout = new LinkedHashMap<>();
     public Map<String, ModuleState> modules = new LinkedHashMap<>();
     public List<Waypoint> waypoints = new ArrayList<>();
