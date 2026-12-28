@@ -33,6 +33,7 @@ public class KriticConfig {
     public boolean guiBlur = true;
     public float guiOpacity = 0.78f;
     public float guiScale = 1.0f;
+    public float titleScale = 1.0f;
     public boolean customPauseMenu = true;
     public boolean customTitleScreen = true;
     public String themeColorHex = "#3B82F6"; // Lunar Blue default; customizable in Settings
@@ -209,6 +210,9 @@ public class KriticConfig {
                     }
                     if (loaded.guiScale < 0.7f || loaded.guiScale > 1.35f || Float.isNaN(loaded.guiScale)) {
                         loaded.guiScale = 1.0f;
+                    }
+                    if (loaded.titleScale < 0.7f || loaded.titleScale > 1.35f || Float.isNaN(loaded.titleScale)) {
+                        loaded.titleScale = 1.0f;
                     }
                     if (loaded.themeColorHex == null || loaded.themeColorHex.isBlank()) {
                         loaded.themeColorHex = "#3B82F6";

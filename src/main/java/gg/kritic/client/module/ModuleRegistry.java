@@ -27,10 +27,14 @@ public class ModuleRegistry {
                 .addBool("showPing", "Ping Display", false));
 
         register(new KriticModule("minimap", "Minimap", Category.HUD,
-                "Live square surface terrain minimap with north indicator, player arrow, and coordinates.", true, true, true)
-                .addBool("showCoords", "Show Coords Below", true)
-                .addBool("showNorth", "Show N Marker", true)
-                .addInt("zoom", "Map Zoom (radius)", 2, 1, 4));
+                "Live high-detail terrain minimap (Square or Circle) with entity dots, waypoint pins, and coordinates.", true, true, true)
+                .addBool("circleShape", "Circle Shape", false)
+                .addBool("showCoords", "Show X, Y, Z", true)
+                .addBool("showNorth", "Show N/E/S/W", true)
+                .addBool("showEntities", "Entity Dots", true)
+                .addBool("showWaypoints", "Waypoint Pins", true)
+                .addInt("mapSize", "Map Size (px)", 92, 68, 132)
+                .addInt("zoom", "Map Zoom (blocks/px)", 2, 1, 4));
 
         register(new KriticModule("direction-hud", "Direction Bar", Category.HUD,
                 "Compact cardinal compass bar (NE · E · SE · S · SW) with live yaw tracking.", true, false, true)
@@ -61,8 +65,11 @@ public class ModuleRegistry {
 
         // --- Rendering ---
         register(new KriticModule("motion-blur", "Motion Blur", Category.RENDERING,
-                "Velocity-reactive directional motion blur streaks and camera smear (Sodium/Iris safe).", false, true, true)
-                .addInt("strength", "Blur Strength %", 40, 10, 90));
+                "Smooth feathered velocity & radial motion blur lens (Sodium/Iris safe).", false, true, true)
+                .addInt("strength", "Blur Strength %", 45, 10, 90)
+                .addInt("directionBoost", "Trail Boost %", 55, 0, 100)
+                .addBool("speedBlur", "Sprint Radial Blur", true)
+                .addBool("zoomStyle", "Center Radial Mode", true));
 
         register(new KriticModule("fullbright", "Fullbright", Category.RENDERING,
                 "Raises cave and night gamma uniformly for crisp visibility.", true, false, true)
@@ -85,9 +92,10 @@ public class ModuleRegistry {
                 .addInt("hour", "Sky Hour (0-23)", 12, 0, 23));
 
         register(new KriticModule("block-outline", "Block Outline", Category.RENDERING,
-                "Custom highlight color and border thickness for targeted blocks.", false, false, true)
+                "Real 3D custom-colored & custom-thickness wireframe outline for targeted blocks.", true, true, true)
                 .addInt("thickness", "Border Width", 2, 1, 5)
-                .addString("color", "Hex Color", "#3B82F6"));
+                .addInt("fillAlpha", "Face Fill %", 14, 0, 60)
+                .addString("color", "Hex Color", "#4ADE80"));
 
         register(new KriticModule("item-physics", "Item Physics", Category.RENDERING,
                 "Ground-rest rotation speed preference for dropped items.", false, false, true)

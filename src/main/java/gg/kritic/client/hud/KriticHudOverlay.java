@@ -1,5 +1,6 @@
 package gg.kritic.client.hud;
 
+import com.mojang.blaze3d.platform.NativeImage;
 import gg.kritic.client.config.KriticConfig;
 import gg.kritic.client.module.KriticModule;
 import gg.kritic.client.module.ModuleRegistry;
@@ -10,14 +11,19 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.item.PrimedTnt;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -26,7 +32,10 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -52,11 +61,22 @@ public class KriticHudOverlay implements HudElement {
     private static final int TEAL_COLOR = 0xFF5EEAD4;
     private static final int GOOD_COLOR = 0xFF4ADE80;
 
+    private static final Identifier MINIMAP_TEX =
+            Identifier.fromNamespaceAndPath("kritic", "dynamic/minimap");
+    private static final Identifier BLUR_TEX =
+            Identifier.fromNamespaceAndPath("kritic", "dynamic/motion_blur");
+
     private static final EquipmentSlot[] ARMOR_SLOTS = {
             EquipmentSlot.HEAD,
             EquipmentSlot.CHEST,
             EquipmentSlot.LEGS,
             EquipmentSlot.FEET
+    };
+
+    private static final int[][] BOX_EDGES = {
+            {0, 1}, {1, 2}, {2, 3}, {3, 0},
+            {4, 5}, {5, 6}, {6, 7}, {7, 4},
+            {0, 4}, {1, 5}, {2, 6}, {3, 7}
     };
 
     public static final String ID_FPS = "fps";
@@ -90,23 +110,33 @@ public class KriticHudOverlay implements HudElement {
     private static final DateTimeFormatter CLOCK_24H = DateTimeFormatter.ofPattern("HH:mm", Locale.US);
     private final long sessionStartMs = System.currentTimeMillis();
 
-    // Motion blur velocity state
+    // Motion blur state (DynamicTexture smooth feathered velocity/radial lens)
     private boolean hasPrevCam = false;
     private float prevCamYaw = 0f;
     private float prevCamPitch = 0f;
     private float smoothVelYaw = 0f;
     private float smoothVelPitch = 0f;
+    private static final int BLUR_W = 128;
+    private static final int BLUR_H = 72;
+    private NativeImage blurImage = null;
+    private DynamicTexture blurTexture = null;
+    private boolean blurRegistered = false;
 
     // Frame time smoothing state
     private long lastFrameNanos = System.nanoTime();
     private double smoothedFrameMs = 4.2;
 
-    // Live minimap cache (34x34 surface grid refreshed every ~180ms for zero FPS drop)
-    private static final int MAP_GRID = 34;
-    private final int[] mapColors = new int[MAP_GRID * MAP_GRID];
+    // Live Xaero-style high-res minimap cache (64x64 DynamicTexture)
+    private static final int MAP_GRID = 64;
+    private final int[] rawMapColors = new int[MAP_GRID * MAP_GRID];
+    private NativeImage mapImage = null;
+    private DynamicTexture mapTexture = null;
+    private boolean mapRegistered = false;
+    private boolean lastCircleMask = false;
     private long lastMapUpdateMs = 0L;
     private int lastMapCenterX = Integer.MIN_VALUE;
     private int lastMapCenterZ = Integer.MIN_VALUE;
+    private int lastMapZoom = -1;
     private final BlockPos.MutableBlockPos mapProbePos = new BlockPos.MutableBlockPos();
 
     public static class HudBox {
@@ -158,6 +188,61 @@ public class KriticHudOverlay implements HudElement {
 
     public HudBox getBox(String id) {
         return lastBoxes.get(id);
+    }
+
+    public int getMinimapZoom() {
+        KriticModule mod = registry.get("minimap");
+        return mod != null ? Math.max(1, Math.min(4, mod.getInt("zoom", 2))) : 2;
+    }
+
+    public boolean ensureMinimapTexture(Minecraft mc, boolean circleShape, boolean editorMode) {
+        if (mc.player == null) return false;
+        BlockPos pos = mc.player.blockPosition();
+        updateMinimapCache(mc, pos.getX(), pos.getZ(), getMinimapZoom(), circleShape, editorMode);
+        return mapRegistered && mapTexture != null;
+    }
+
+    /**
+     * Renders the live minimap texture inside a custom GUI rectangle (used by the
+     * Waypoints tab's clickable pin-dropper map).
+     */
+    public void renderClickableMinimapPreview(GuiGraphicsExtractor g, Font font, Minecraft mc, int x, int y, int size) {
+        if (mc.player == null) return;
+        BlockPos pos = mc.player.blockPosition();
+        int step = getMinimapZoom();
+        updateMinimapCache(mc, pos.getX(), pos.getZ(), step, false, false);
+
+        g.fill(x - 2, y - 2, x + size + 2, y + size + 2, 0xFF1F242D);
+        g.fill(x - 1, y - 1, x + size + 1, y + size + 1, 0xFF5A6577);
+
+        if (mapRegistered && mapTexture != null) {
+            g.blit(RenderPipelines.GUI_TEXTURED, MINIMAP_TEX, x, y, 0f, 0f, size, size, MAP_GRID, MAP_GRID, MAP_GRID, MAP_GRID);
+        } else {
+            g.fill(x, y, x + size, y + size, 0xFF2B4A23);
+        }
+
+        // Draw existing waypoints on the clickable map preview
+        String serverKey = KriticConfig.currentServerKey(mc);
+        String dim = mc.level != null ? mc.level.dimension().identifier().toString() : "minecraft:overworld";
+        double worldRadius = (MAP_GRID / 2.0) * step;
+        int cx = x + size / 2;
+        int cy = y + size / 2;
+
+        for (KriticConfig.Waypoint wp : config.waypoints) {
+            if (!wp.enabled || !wp.matchesServer(serverKey) || !dim.equals(wp.dimension)) continue;
+            double dx = (wp.x - pos.getX()) / worldRadius;
+            double dz = (wp.z - pos.getZ()) / worldRadius;
+            dx = Math.max(-0.92, Math.min(0.92, dx));
+            dz = Math.max(-0.92, Math.min(0.92, dz));
+            int px = cx + (int) Math.round(dx * (size * 0.5));
+            int py = cy + (int) Math.round(dz * (size * 0.5));
+            drawDiamondPin(g, px, py, wp.argbColor());
+        }
+
+        // Center player dot
+        g.fill(cx - 2, cy - 2, cx + 2, cy + 2, 0xFFFFFFFF);
+        g.fill(cx - 1, cy - 1, cx + 1, cy + 1, 0xFFEF4444);
+        g.text(font, "N", cx - font.width("N") / 2, y + 2, 0xFFFFFFFF, true);
     }
 
     public void tickClicks(Minecraft mc) {
@@ -225,7 +310,12 @@ public class KriticHudOverlay implements HudElement {
         float camPitch = mc.player.getViewXRot(tickDelta);
         double fov = mc.options.fov().get();
 
-        // 0) Enhanced velocity-reactive Motion Blur overlay (Sodium & Iris safe)
+        // 0) Real 3D custom-colored & custom-thickness Block Outline
+        if (registry.isEnabled("block-outline") && mc.gui.screen() == null) {
+            renderCustomBlockOutline(graphics, mc, camPos, camYaw, camPitch, fov, screenWidth, screenHeight);
+        }
+
+        // 1) Smooth feathered DynamicTexture Motion Blur lens (Sodium/Iris safe)
         if (registry.isEnabled("motion-blur") && mc.gui.screen() == null) {
             renderMotionBlur(graphics, mc, screenWidth, screenHeight, camYaw, camPitch);
         } else {
@@ -236,29 +326,174 @@ public class KriticHudOverlay implements HudElement {
             hasPrevCam = true;
         }
 
-        // 1) Per-server 3D Waypoints (unlimited distance)
+        // 2) Per-server 3D Waypoints (unlimited distance)
         if (config.showWorldWaypoints && registry.isEnabled("waypoints") && !config.waypoints.isEmpty()) {
             renderWorldWaypoints(graphics, mc.font, mc, camPos, camYaw, camPitch, fov, screenWidth, screenHeight);
         }
 
-        // 2) TNT Fuse Timers
+        // 3) TNT Fuse Timers
         if (registry.isEnabled("tnt-timer")) {
             renderTntTimers(graphics, mc.font, mc, camPos, camYaw, camPitch, fov, screenWidth, screenHeight);
         }
 
-        // 3) Draggable / resizable HUD modules
+        // 4) Draggable / resizable HUD modules
         renderAllModules(graphics, mc, screenWidth, screenHeight, camYaw, false);
 
-        // 4) Custom Crosshair Editor overlay
+        // 5) Custom Crosshair Editor overlay
         if (registry.isEnabled("crosshair-editor")) {
             renderCustomCrosshair(graphics, screenWidth / 2, screenHeight / 2);
         }
     }
 
     /**
-     * Significantly boosted velocity-reactive motion blur streaks & trailing camera veil.
-     * Lower threshold (0.05f) and smooth exponential decay (0.80f) so default strength is
-     * clearly visible on everyday turns without requiring custom GLSL post-shaders.
+     * Real 3D world-projected custom Block Outline with exact near-plane clipping,
+     * configurable thickness (1..5px), custom HSV color, and subtle face highlight fill.
+     * Vanilla black outline is cleanly hidden by LevelRendererMixin.
+     */
+    private void renderCustomBlockOutline(
+            GuiGraphicsExtractor g,
+            Minecraft mc,
+            Vec3 camPos,
+            float camYaw,
+            float camPitch,
+            double fovDeg,
+            int screenW,
+            int screenH
+    ) {
+        if (!(mc.hitResult instanceof BlockHitResult bhr) || bhr.getType() != HitResult.Type.BLOCK) {
+            return;
+        }
+        BlockPos bp = bhr.getBlockPos();
+        BlockState bs = mc.level.getBlockState(bp);
+        if (bs.isAir()) return;
+
+        VoxelShape shape = bs.getShape(mc.level, bp);
+        AABB box = (shape.isEmpty() ? new AABB(0, 0, 0, 1, 1, 1) : shape.bounds()).move(bp).inflate(0.004);
+
+        KriticModule mod = registry.get("block-outline");
+        int thickness = mod != null ? Math.max(1, Math.min(5, mod.getInt("thickness", 2))) : 2;
+        int fillPct = mod != null ? Math.max(0, Math.min(60, mod.getInt("fillAlpha", 14))) : 14;
+        int rgb = KriticConfig.parseHexRgb(mod != null ? mod.getString("color", "#4ADE80") : "#4ADE80", 0x4ADE80);
+        int lineArgb = 0xF0000000 | rgb;
+        int glowArgb = 0x44000000 | rgb;
+
+        // Exact camera basis vectors matching WorldProjection.java
+        double yawRad = Math.toRadians(camYaw);
+        double pitchRad = Math.toRadians(camPitch);
+        double cosPitch = Math.cos(pitchRad);
+        Vec3 forward = new Vec3(-Math.sin(yawRad) * cosPitch, -Math.sin(pitchRad), Math.cos(yawRad) * cosPitch);
+        Vec3 right = new Vec3(-Math.cos(yawRad), 0, -Math.sin(yawRad)).normalize();
+        Vec3 up = forward.cross(right).normalize();
+
+        double tanHalfFov = Math.tan(Math.toRadians(Math.max(20.0, Math.min(130.0, fovDeg)) * 0.5));
+        double halfH = screenH * 0.5;
+        double halfW = screenW * 0.5;
+        double focal = halfH / tanHalfFov;
+
+        double[][] corners = {
+                {box.minX, box.minY, box.minZ},
+                {box.maxX, box.minY, box.minZ},
+                {box.maxX, box.minY, box.maxZ},
+                {box.minX, box.minY, box.maxZ},
+                {box.minX, box.maxY, box.minZ},
+                {box.maxX, box.maxY, box.minZ},
+                {box.maxX, box.maxY, box.maxZ},
+                {box.minX, box.maxY, box.maxZ}
+        };
+
+        double[] cx = new double[8];
+        double[] cy = new double[8];
+        double[] cz = new double[8];
+        int minSx = screenW, maxSx = 0, minSy = screenH, maxSy = 0;
+        int visibleCount = 0;
+
+        for (int i = 0; i < 8; i++) {
+            double rx = corners[i][0] - camPos.x;
+            double ry = corners[i][1] - camPos.y;
+            double rz = corners[i][2] - camPos.z;
+            cx[i] = rx * right.x + ry * right.y + rz * right.z;
+            cy[i] = rx * up.x + ry * up.y + rz * up.z;
+            cz[i] = rx * forward.x + ry * forward.y + rz * forward.z;
+            if (cz[i] > 0.08) {
+                int sx = (int) Math.round(halfW + (cx[i] / cz[i]) * focal);
+                int sy = (int) Math.round(halfH - (cy[i] / cz[i]) * focal);
+                minSx = Math.min(minSx, sx);
+                maxSx = Math.max(maxSx, sx);
+                minSy = Math.min(minSy, sy);
+                maxSy = Math.max(maxSy, sy);
+                visibleCount++;
+            }
+        }
+
+        // Subtle soft translucent block aura tint when enabled
+        if (fillPct > 0 && visibleCount >= 4 && maxSx > minSx && maxSy > minSy) {
+            int fx0 = Math.max(0, minSx);
+            int fy0 = Math.max(0, minSy);
+            int fx1 = Math.min(screenW, maxSx);
+            int fy1 = Math.min(screenH, maxSy);
+            if (fx1 - fx0 < screenW * 0.85 && fy1 - fy0 < screenH * 0.85) {
+                int fillAlpha = Math.round(fillPct * 2.1f);
+                g.fill(fx0, fy0, fx1, fy1, (fillAlpha << 24) | rgb);
+            }
+        }
+
+        // Draw all 12 clipped wireframe edges
+        double near = 0.08;
+        for (int[] e : BOX_EDGES) {
+            int a = e[0];
+            int b = e[1];
+            double ax = cx[a], ay = cy[a], az = cz[a];
+            double bx = cx[b], by = cy[b], bz = cz[b];
+            if (az < near && bz < near) continue;
+
+            if (az < near) {
+                double t = (near - az) / (bz - az);
+                ax += (bx - ax) * t;
+                ay += (by - ay) * t;
+                az = near;
+            } else if (bz < near) {
+                double t = (near - bz) / (az - bz);
+                bx += (ax - bx) * t;
+                by += (ay - by) * t;
+                bz = near;
+            }
+
+            int x0 = (int) Math.round(halfW + (ax / az) * focal);
+            int y0 = (int) Math.round(halfH - (ay / az) * focal);
+            int x1 = (int) Math.round(halfW + (bx / bz) * focal);
+            int y1 = (int) Math.round(halfH - (by / bz) * focal);
+
+            if ((x0 < -40 && x1 < -40) || (x0 > screenW + 40 && x1 > screenW + 40)
+                    || (y0 < -40 && y1 < -40) || (y0 > screenH + 40 && y1 > screenH + 40)) {
+                continue;
+            }
+
+            // Soft outer glow pass for thicker crispness
+            if (thickness >= 2) {
+                drawThickLine(g, x0, y0, x1, y1, thickness + 2, glowArgb);
+            }
+            drawThickLine(g, x0, y0, x1, y1, thickness, lineArgb);
+        }
+    }
+
+    private void drawThickLine(GuiGraphicsExtractor g, int x0, int y0, int x1, int y1, int thick, int argb) {
+        int dx = x1 - x0;
+        int dy = y1 - y0;
+        int steps = Math.max(1, Math.min(280, Math.max(Math.abs(dx), Math.abs(dy))));
+        int half = thick / 2;
+        int stride = Math.max(1, steps / 110);
+        for (int i = 0; i <= steps; i += stride) {
+            int px = x0 + (dx * i) / steps;
+            int py = y0 + (dy * i) / steps;
+            g.fill(px - half, py - half, px - half + thick, py - half + thick, argb);
+        }
+        // Guarantee exact end pixel
+        g.fill(x1 - half, y1 - half, x1 - half + thick, y1 - half + thick, argb);
+    }
+
+    /**
+     * Smooth feathered velocity & radial motion blur lens backed by a live DynamicTexture
+     * (128x72). Eliminates boxy flat g.fill stripes completely while staying Sodium/Iris safe.
      */
     private void renderMotionBlur(
             GuiGraphicsExtractor g,
@@ -281,102 +516,78 @@ public class KriticHudOverlay implements HudElement {
         prevCamPitch = camPitch;
 
         KriticModule mb = registry.get("motion-blur");
-        float strengthPct = mb != null ? Math.max(10f, Math.min(90f, mb.getInt("strength", 40))) : 40f;
-        float strength = strengthPct / 90f; // 0.11 .. 1.0
+        float strengthPct = mb != null ? Math.max(10f, Math.min(90f, mb.getInt("strength", 45))) : 45f;
+        float boostPct = mb != null ? Math.max(0f, Math.min(100f, mb.getInt("directionBoost", 55))) : 55f;
+        boolean speedBlur = mb == null || mb.getBool("speedBlur", true);
+        boolean radialMode = mb == null || mb.getBool("zoomStyle", true);
 
-        // Responsive ramp-up with buttery trailing decay
-        smoothVelYaw = smoothVelYaw * 0.78f + Math.max(-36f, Math.min(36f, dYaw)) * 0.42f;
-        smoothVelPitch = smoothVelPitch * 0.78f + Math.max(-24f, Math.min(24f, dPitch)) * 0.42f;
+        float strength = strengthPct / 90f;
+        float trailDecay = 0.72f + (boostPct / 100f) * 0.16f; // 0.72 .. 0.88 buttery trail
+
+        smoothVelYaw = smoothVelYaw * trailDecay + Math.max(-42f, Math.min(42f, dYaw)) * (1f - trailDecay + 0.18f);
+        smoothVelPitch = smoothVelPitch * trailDecay + Math.max(-28f, Math.min(28f, dPitch)) * (1f - trailDecay + 0.18f);
 
         float turnMag = (float) Math.hypot(smoothVelYaw, smoothVelPitch);
         double moveSpeed = mc.player != null ? mc.player.getDeltaMovement().horizontalDistance() * 20.0 : 0.0;
-        float speedFactor = (float) Math.max(0.0, Math.min(1.0, (moveSpeed - 4.0) / 5.0));
+        float speedFactor = speedBlur ? (float) Math.max(0.0, Math.min(1.0, (moveSpeed - 4.0) / 5.5)) : 0f;
 
-        if (turnMag < 0.05f && speedFactor < 0.05f) {
+        if (turnMag < 0.06f && speedFactor < 0.06f) {
             return;
         }
 
-        // Global atmospheric smear veil scaled strongly so even 30-40% is unmistakable
-        float veilIntensity = Math.min(1f, (turnMag / 9f) * (0.55f + strength * 0.85f));
-        int veilAlpha = Math.min(95, Math.round(veilIntensity * (22f + 56f * strength)));
-        if (veilAlpha > 1) {
-            g.fill(0, 0, screenW, screenH, (veilAlpha << 24) | 0x00CBD5E1);
+        if (blurImage == null) {
+            blurImage = new NativeImage(BLUR_W, BLUR_H, true);
+            blurTexture = new DynamicTexture(() -> "kritic_motion_blur", blurImage);
+            mc.getTextureManager().register(BLUR_TEX, blurTexture);
+            blurRegistered = true;
         }
 
-        // Multi-band feathered horizontal velocity streaks
-        float absYaw = Math.abs(smoothVelYaw);
-        if (absYaw > 0.08f) {
-            float dirNorm = Math.min(1f, absYaw / 8.5f);
-            int maxBandW = Math.max(28, Math.round(screenW * (0.20f + 0.24f * strength)));
-            int bands = 10;
-            boolean turningRight = smoothVelYaw > 0;
-            for (int i = 0; i < bands; i++) {
-                float t = 1f - (i / (float) bands);
-                int alpha = Math.min(82, Math.round(dirNorm * (0.4f + 0.7f * strength) * t * 44f));
-                if (alpha <= 1) continue;
-                int bw = Math.round(maxBandW * t);
-                int trail = (alpha << 24) | 0x00E2E8F0;
-                int lead = ((alpha * 2 / 3) << 24) | 0x00FFFFFF;
-                if (turningRight) {
-                    g.fill(0, 0, bw, screenH, trail);
-                    g.fill(screenW - Math.max(10, bw / 2), 0, screenW, screenH, lead);
+        float normYaw = Math.max(-1f, Math.min(1f, smoothVelYaw / 10f));
+        float normPitch = Math.max(-1f, Math.min(1f, smoothVelPitch / 8f));
+        float turnNorm = Math.min(1f, turnMag / 9f);
+        float maxAlpha = (38f + 92f * strength);
+
+        for (int py = 0; py < BLUR_H; py++) {
+            float ny = (py / (float) (BLUR_H - 1)) * 2f - 1f; // -1 .. +1
+            for (int px = 0; px < BLUR_W; px++) {
+                float nx = (px / (float) (BLUR_W - 1)) * 2f - 1f; // -1 .. +1
+                float dist = (float) Math.hypot(nx * 0.92f, ny);
+
+                // Smooth radial feather keeps center crosshair crystal-clear
+                float radialMask = radialMode
+                        ? Math.max(0f, Math.min(1f, (dist - 0.28f) / 0.85f))
+                        : Math.max(0f, Math.min(1f, (dist - 0.12f) / 1.0f));
+                radialMask = radialMask * radialMask;
+
+                // Directional edge smear aligned against camera turn
+                float dirX = normYaw > 0 ? Math.max(0f, -nx * 0.5f + 0.5f) : Math.max(0f, nx * 0.5f + 0.5f);
+                float dirY = normPitch > 0 ? Math.max(0f, -ny * 0.5f + 0.5f) : Math.max(0f, ny * 0.5f + 0.5f);
+                float dirWeight = (Math.abs(normYaw) * dirX + Math.abs(normPitch) * dirY);
+
+                // Subtle fine motion streak ripple along turn axis
+                float streak = 1.0f;
+                if (turnNorm > 0.12f) {
+                    float wave = (float) Math.sin((ny * 14f + (py & 1) * 0.8f) * (1.0f + Math.abs(normYaw)));
+                    streak = 0.82f + 0.28f * (wave * 0.5f + 0.5f);
+                }
+
+                float intensity = (radialMask * (turnNorm * 0.72f + speedFactor * 0.42f)
+                        + dirWeight * radialMask * 0.65f) * streak;
+                int a = Math.min(145, Math.max(0, Math.round(intensity * maxAlpha)));
+                if (a <= 1) {
+                    blurImage.setPixel(px, py, 0x00000000);
                 } else {
-                    g.fill(screenW - bw, 0, screenW, screenH, trail);
-                    g.fill(0, 0, Math.max(10, bw / 2), screenH, lead);
-                }
-            }
-            // Subtle speedline streaks across screen during fast flicks
-            if (absYaw > 1.8f) {
-                int lineAlpha = Math.min(58, Math.round(dirNorm * strength * 42f));
-                int lineColor = (lineAlpha << 24) | 0x00F8FAFC;
-                int count = 6;
-                for (int i = 0; i < count; i++) {
-                    int ly = ((i * 2 + 1) * screenH) / (count * 2);
-                    int lh = 2;
-                    int lw = Math.round(screenW * (0.14f + 0.16f * strength) * (0.65f + (i % 2) * 0.35f));
-                    if (turningRight) {
-                        g.fill(0, ly, lw, ly + lh, lineColor);
-                    } else {
-                        g.fill(screenW - lw, ly, screenW, ly + lh, lineColor);
-                    }
+                    // Cool silky cinema-blur tint (soft dark-slate outer vignette + crisp mist inner edge)
+                    int r = Math.min(255, Math.round(148 + (1f - radialMask) * 65f));
+                    int gr = Math.min(255, Math.round(163 + (1f - radialMask) * 58f));
+                    int b = Math.min(255, Math.round(184 + (1f - radialMask) * 52f));
+                    blurImage.setPixel(px, py, (a << 24) | (r << 16) | (gr << 8) | b);
                 }
             }
         }
 
-        // Vertical pitch smear bands
-        float absPitch = Math.abs(smoothVelPitch);
-        if (absPitch > 0.08f) {
-            float dirNorm = Math.min(1f, absPitch / 8f);
-            int maxBandH = Math.max(20, Math.round(screenH * (0.16f + 0.18f * strength)));
-            int bands = 6;
-            boolean lookingDown = smoothVelPitch > 0;
-            for (int i = 0; i < bands; i++) {
-                float t = 1f - (i / (float) bands);
-                int alpha = Math.min(68, Math.round(dirNorm * (0.4f + 0.65f * strength) * t * 38f));
-                if (alpha <= 1) continue;
-                int bh = Math.round(maxBandH * t);
-                int col = (alpha << 24) | 0x00CBD5E1;
-                if (lookingDown) {
-                    g.fill(0, 0, screenW, bh, col);
-                } else {
-                    g.fill(0, screenH - bh, screenW, screenH, col);
-                }
-            }
-        }
-
-        // Sprint peripheral motion vignette
-        if (speedFactor > 0.05f) {
-            int vigAlpha = Math.min(48, Math.round(speedFactor * (0.35f + 0.65f * strength) * 34f));
-            if (vigAlpha > 1) {
-                int w = Math.max(18, screenW / 10);
-                int h = Math.max(12, screenH / 12);
-                int c = (vigAlpha << 24) | 0x00E2E8F0;
-                g.fill(0, 0, w, screenH, c);
-                g.fill(screenW - w, 0, screenW, screenH, c);
-                g.fill(0, 0, screenW, h, c);
-                g.fill(0, screenH - h, screenW, screenH, c);
-            }
-        }
+        blurTexture.upload();
+        g.blit(RenderPipelines.GUI_TEXTURED, BLUR_TEX, 0, 0, 0f, 0f, screenW, screenH, BLUR_W, BLUR_H, BLUR_W, BLUR_H);
     }
 
     public void renderForEditor(GuiGraphicsExtractor graphics, int screenWidth, int screenHeight) {
@@ -403,69 +614,58 @@ public class KriticHudOverlay implements HudElement {
         BlockPos pos = mc.player.blockPosition();
 
         // === TOP-LEFT EXACT STACK ===
-        // 1) FPS: 317
         if (hudOn && hudMod.getBool("showFps", true)) {
             int fpsVal = editorMode ? Math.max(240, mc.getFps()) : mc.getFps();
             drawLabelPill(graphics, font, ID_FPS, "FPS", 0.008f, 0.012f, "FPS: " + fpsVal, TEXT_COLOR, screenWidth, screenHeight);
         }
 
-        // 2) CPS: 0 | 0
         if (hudOn && hudMod.getBool("showCps", true)) {
             String txt = editorMode ? "CPS: 12 | 9" : ("CPS: " + leftClicks.size() + " | " + rightClicks.size());
             drawLabelPill(graphics, font, ID_CPS, "CPS", 0.008f, 0.068f, txt, TEXT_COLOR, screenWidth, screenHeight);
         }
 
-        // 3) XYZ: -1169 99 240
         if (hudOn && hudMod.getBool("showCoords", true)) {
             String coords = "XYZ: " + pos.getX() + " " + pos.getY() + " " + pos.getZ();
             drawLabelPill(graphics, font, ID_COORDS, "XYZ", 0.008f, 0.124f, coords, TEXT_COLOR, screenWidth, screenHeight);
         }
 
-        // 4) Facing: SE 315°
         if (hudOn && hudMod.getBool("showFacing", true)) {
             float normYaw = ((camYaw % 360f) + 360f) % 360f;
             String facing = facingLabel(normYaw) + " " + Math.round(normYaw) + "°";
             drawLabelPill(graphics, font, ID_FACING, "Facing", 0.008f, 0.180f, "Facing: " + facing, TEXT_COLOR, screenWidth, screenHeight);
         }
 
-        // 5) Biome: Cherry Grove
         if (hudOn && hudMod.getBool("showBiome", true)) {
             String biomeName = readBiomeName(mc, pos);
             drawLabelPill(graphics, font, ID_BIOME, "Biome", 0.008f, 0.236f, "Biome: " + biomeName, TEXT_COLOR, screenWidth, screenHeight);
         }
 
-        // 6) Compact Direction Compass bar right underneath Biome (NE  E  SE  S  SW)
         if (registry.isEnabled("direction-hud")) {
             renderDirectionCompass(graphics, font, camYaw, screenWidth, screenHeight);
         }
 
-        // === TOP-RIGHT EXACT CLUSTER ===
-        // 7) Live Square Minimap (top-right corner with coords below)
+        // === TOP-RIGHT CLUSTER ===
         if (registry.isEnabled("minimap")) {
             renderMinimap(graphics, font, mc, pos, camYaw, screenWidth, screenHeight, editorMode);
         }
 
-        // 8) Potion Effects card (directly left of minimap)
         if (registry.isEnabled("potion-effects")) {
             renderPotionEffects(graphics, font, mc, screenWidth, screenHeight, editorMode);
         }
 
-        // 9) Held Item Count pill (directly below potions, beside minimap)
         if (hudOn && hudMod.getBool("showHeldItem", true)) {
             renderHeldItemPill(graphics, font, mc, screenWidth, screenHeight, editorMode);
         }
 
-        // 10) Right-middle Keystrokes (W / A S D / LMB / RMB directly below minimap coords)
         if (hudOn && hudMod.getBool("showKeystrokes", true)) {
             renderKeystrokes(graphics, font, mc, screenWidth, screenHeight, editorMode);
         }
 
-        // 11) Right-bottom Armor + Held Tool durability column
         if (registry.isEnabled("armor-status")) {
             renderArmorStatus(graphics, font, mc, screenWidth, screenHeight, editorMode);
         }
 
-        // === OPTIONAL EXTRA MODULES (only drawn when toggled ON in ClickGUI) ===
+        // === OPTIONAL EXTRA MODULES ===
         if (hudOn && hudMod.getBool("showPing", false)) {
             String txt = (editorMode ? 18 : resolvePing(mc)) + " ms";
             drawLabelPill(graphics, font, ID_PING, "Ping", 0.008f, 0.355f, txt, TEXT_COLOR, screenWidth, screenHeight);
@@ -607,14 +807,15 @@ public class KriticHudOverlay implements HudElement {
     }
 
     private String facingLabel(float normYaw) {
-        // Minecraft yaw: 0=S, 90=W, 180=N, 270=E
         int sector = Math.round(normYaw / 45f) % 8;
         String[] dirs = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
         return dirs[sector];
     }
 
     /**
-     * Exact square live surface minimap (top-right corner) matching reference HUD.
+     * High-detail Xaero-style Minimap backed by a 64x64 DynamicTexture.
+     * Supports Square or Circle shape, N/E/S/W border markers, live entity dots,
+     * waypoint pins, and full X, Y, Z coordinates below.
      */
     private void renderMinimap(
             GuiGraphicsExtractor g,
@@ -627,112 +828,224 @@ public class KriticHudOverlay implements HudElement {
             boolean editorMode
     ) {
         KriticModule mod = registry.get("minimap");
+        boolean circle = mod != null && mod.getBool("circleShape", false);
         boolean showCoords = mod == null || mod.getBool("showCoords", true);
         boolean showNorth = mod == null || mod.getBool("showNorth", true);
-        int zoom = mod != null ? Math.max(1, Math.min(4, mod.getInt("zoom", 2))) : 2; // blocks per cell
+        boolean showEntities = mod == null || mod.getBool("showEntities", true);
+        boolean showWaypoints = mod == null || mod.getBool("showWaypoints", true);
+        int mapPx = mod != null ? Math.max(68, Math.min(132, mod.getInt("mapSize", 92))) : 92;
+        int zoom = mod != null ? Math.max(1, Math.min(4, mod.getInt("zoom", 2))) : 2;
 
-        int mapPx = MAP_GRID * 2; // 68x68 crisp square
-        float totalH = mapPx + (showCoords ? 11 : 0);
-        HudBox box = placeBox(ID_MINIMAP, "Minimap", 0.992f - (mapPx / (float) Math.max(1, screenW)), 0.012f, mapPx, totalH, screenW, screenH);
+        float totalH = mapPx + (showCoords ? 12 : 0) + 4;
+        float defX = Math.max(0.5f, (screenW - mapPx - 8) / (float) Math.max(1, screenW));
+        HudBox box = placeBox(ID_MINIMAP, "Minimap", defX, 0.014f, mapPx + 4, totalH, screenW, screenH);
 
-        updateMinimapCache(mc, playerPos.getX(), playerPos.getZ(), zoom, editorMode);
+        updateMinimapCache(mc, playerPos.getX(), playerPos.getZ(), zoom, circle, editorMode);
 
         g.pose().pushMatrix();
-        g.pose().translate(box.x, box.y);
+        g.pose().translate(box.x + 2, box.y + 2);
         g.pose().scale(box.scale, box.scale);
 
-        // Outer soft border frame
-        g.fill(-1, -1, mapPx + 1, mapPx + 1, 0xAA242C36);
+        int half = mapPx / 2;
+        if (!circle) {
+            // Crisp Xaero-style metallic double border frame
+            g.fill(-2, -2, mapPx + 2, mapPx + 2, 0xEE181B20);
+            g.fill(-1, -1, mapPx + 1, mapPx + 1, 0xFF8C96A5);
+            g.fill(0, 0, mapPx, mapPx, 0xFF21262D);
+        }
 
-        for (int gz = 0; gz < MAP_GRID; gz++) {
-            for (int gx = 0; gx < MAP_GRID; gx++) {
-                int col = mapColors[gz * MAP_GRID + gx];
-                g.fill(gx * 2, gz * 2, gx * 2 + 2, gz * 2 + 2, col);
+        // Blit crisp 64x64 surface terrain texture (alpha-masked cleanly when circle == true!)
+        if (mapRegistered && mapTexture != null) {
+            g.blit(RenderPipelines.GUI_TEXTURED, MINIMAP_TEX, 0, 0, 0f, 0f, mapPx, mapPx, MAP_GRID, MAP_GRID, MAP_GRID, MAP_GRID);
+        }
+
+        double worldRadius = (MAP_GRID / 2.0) * zoom;
+
+        // Live nearby entity dots (red = hostile, cyan = player, yellow = passive)
+        if (showEntities && mc.level != null) {
+            AABB range = new AABB(
+                    playerPos.getX() - worldRadius, playerPos.getY() - 32, playerPos.getZ() - worldRadius,
+                    playerPos.getX() + worldRadius, playerPos.getY() + 32, playerPos.getZ() + worldRadius
+            );
+            for (Entity e : mc.level.getEntities(mc.player, range)) {
+                if (!(e instanceof LivingEntity)) continue;
+                double dx = (e.getX() - playerPos.getX()) / worldRadius;
+                double dz = (e.getZ() - playerPos.getZ()) / worldRadius;
+                if (circle) {
+                    if (dx * dx + dz * dz > 0.88 * 0.88) continue;
+                } else {
+                    if (Math.abs(dx) > 0.94 || Math.abs(dz) > 0.94) continue;
+                }
+                int ex = half + (int) Math.round(dx * half);
+                int ey = half + (int) Math.round(dz * half);
+                int dotCol;
+                if (e instanceof Player) {
+                    dotCol = 0xFF38BDF8; // Bright cyan player dot
+                } else if (e.getType().getCategory() == MobCategory.MONSTER) {
+                    dotCol = 0xFFEF4444; // Red hostile mob dot
+                } else {
+                    dotCol = 0xFFFACC15; // Gold passive mob dot
+                }
+                g.fill(ex - 2, ey - 2, ex + 2, ey + 2, 0xCC0A0D12);
+                g.fill(ex - 1, ey - 1, ex + 1, ey + 1, dotCol);
             }
         }
 
-        // North marker inside top center
-        if (showNorth) {
-            g.text(font, "N", mapPx / 2 - font.width("N") / 2, 2, 0xFFFFFFFF, true);
+        // Marked Waypoint pins on the minimap (clamped to rim when outside zoom range!)
+        if (showWaypoints && mc.level != null) {
+            String serverKey = KriticConfig.currentServerKey(mc);
+            String dim = mc.level.dimension().identifier().toString();
+            for (KriticConfig.Waypoint wp : config.waypoints) {
+                if (!wp.enabled || !wp.matchesServer(serverKey) || !dim.equals(wp.dimension)) continue;
+                double dx = (wp.x - playerPos.getX()) / worldRadius;
+                double dz = (wp.z - playerPos.getZ()) / worldRadius;
+                if (circle) {
+                    double d = Math.hypot(dx, dz);
+                    if (d > 0.88) {
+                        dx = dx / d * 0.88;
+                        dz = dz / d * 0.88;
+                    }
+                } else {
+                    dx = Math.max(-0.92, Math.min(0.92, dx));
+                    dz = Math.max(-0.92, Math.min(0.92, dz));
+                }
+                int px = half + (int) Math.round(dx * half);
+                int py = half + (int) Math.round(dz * half);
+                drawDiamondPin(g, px, py, wp.argbColor());
+            }
         }
 
-        // Player directional white arrow at center
-        int cx = mapPx / 2;
-        int cy = mapPx / 2;
+        // Crisp red directional player arrow at center (matching Xaero's circle icon!)
         double rad = Math.toRadians(camYaw);
         double fx = -Math.sin(rad);
         double fz = Math.cos(rad);
-        int tx = cx + (int) Math.round(fx * 4.5);
-        int tz = cy + (int) Math.round(fz * 4.5);
-        g.fill(cx - 1, cy - 1, cx + 2, cy + 2, 0xFFFFFFFF);
-        g.fill(tx - 1, tz - 1, tx + 1, tz + 1, 0xFFFFFFFF);
-        g.fill(cx + (int) Math.round(fx * 2.5), cy + (int) Math.round(fz * 2.5),
-                cx + (int) Math.round(fx * 2.5) + 1, cy + (int) Math.round(fz * 2.5) + 1, 0xFFFFFFFF);
+        double rx = -fz;
+        double rz = fx;
+        int tipX = half + (int) Math.round(fx * 5.0);
+        int tipY = half + (int) Math.round(fz * 5.0);
+        int leftX = half + (int) Math.round(-fx * 3.0 + rx * 3.0);
+        int leftY = half + (int) Math.round(-fz * 3.0 + rz * 3.0);
+        int rightX = half + (int) Math.round(-fx * 3.0 - rx * 3.0);
+        int rightY = half + (int) Math.round(-fz * 3.0 - rz * 3.0);
+        g.fill(half - 2, half - 2, half + 2, half + 2, 0xCC0A0D12);
+        g.fill(half - 1, half - 1, half + 2, half + 2, 0xFFEF4444);
+        g.fill(tipX - 1, tipY - 1, tipX + 2, tipY + 2, 0xFFDC2626);
+        g.fill(leftX - 1, leftY - 1, leftX + 1, leftY + 1, 0xFFFFFFFF);
+        g.fill(rightX - 1, rightY - 1, rightX + 1, rightY + 1, 0xFFFFFFFF);
 
-        // Coordinates directly underneath map
+        // N / E / S / W border markers (matching Xaero's!)
+        if (showNorth) {
+            g.text(font, "N", half - font.width("N") / 2, -4, 0xFFFFFFFF, true);
+            g.text(font, "S", half - font.width("S") / 2, mapPx - 5, 0xFFE2E8F0, true);
+            g.text(font, "W", -3, half - 4, 0xFFE2E8F0, true);
+            g.text(font, "E", mapPx - 2, half - 4, 0xFFE2E8F0, true);
+        }
+
+        // Full X, Y, Z coordinates directly below map
         if (showCoords) {
-            String coordStr = playerPos.getX() + " " + playerPos.getZ();
-            g.text(font, coordStr, mapPx / 2 - font.width(coordStr) / 2, mapPx + 2, 0xFFF1F5F9, true);
+            String coordStr = playerPos.getX() + ", " + playerPos.getY() + ", " + playerPos.getZ();
+            g.text(font, coordStr, half - font.width(coordStr) / 2, mapPx + 4, 0xFFFFFFFF, true);
         }
 
         g.pose().popMatrix();
     }
 
-    private void updateMinimapCache(Minecraft mc, int centerX, int centerZ, int step, boolean editorMode) {
+    private void updateMinimapCache(Minecraft mc, int centerX, int centerZ, int step, boolean circleMask, boolean editorMode) {
         long now = System.currentTimeMillis();
-        if (now - lastMapUpdateMs < 180L && centerX == lastMapCenterX && centerZ == lastMapCenterZ) {
+        boolean terrainDirty = (now - lastMapUpdateMs >= 160L)
+                || centerX != lastMapCenterX
+                || centerZ != lastMapCenterZ
+                || step != lastMapZoom;
+
+        if (!terrainDirty && circleMask == lastCircleMask && mapRegistered) {
             return;
         }
-        lastMapUpdateMs = now;
-        lastMapCenterX = centerX;
-        lastMapCenterZ = centerZ;
 
-        if (mc.level == null) {
-            for (int i = 0; i < mapColors.length; i++) {
-                mapColors[i] = 0xFF3E6B2E;
+        if (mapImage == null) {
+            mapImage = new NativeImage(MAP_GRID, MAP_GRID, true);
+            mapTexture = new DynamicTexture(() -> "kritic_minimap", mapImage);
+            mc.getTextureManager().register(MINIMAP_TEX, mapTexture);
+            mapRegistered = true;
+        }
+
+        if (terrainDirty) {
+            lastMapUpdateMs = now;
+            lastMapCenterX = centerX;
+            lastMapCenterZ = centerZ;
+            lastMapZoom = step;
+
+            if (mc.level == null) {
+                for (int i = 0; i < rawMapColors.length; i++) {
+                    rawMapColors[i] = 0xFF4F8232;
+                }
+            } else {
+                int half = MAP_GRID / 2;
+                int[] heights = new int[MAP_GRID * MAP_GRID];
+
+                for (int gz = 0; gz < MAP_GRID; gz++) {
+                    int wz = centerZ + (gz - half) * step;
+                    for (int gx = 0; gx < MAP_GRID; gx++) {
+                        int wx = centerX + (gx - half) * step;
+                        int idx = gz * MAP_GRID + gx;
+
+                        if (!mc.level.hasChunk(wx >> 4, wz >> 4)) {
+                            rawMapColors[idx] = editorMode ? ((gx + gz) % 4 == 0 ? 0xFF69A443 : 0xFF538633) : 0xFF2B3440;
+                            heights[idx] = 64;
+                            continue;
+                        }
+
+                        int topY = mc.level.getHeight(Heightmap.Types.WORLD_SURFACE, wx, wz);
+                        int sampleY = Math.max(-64, topY - 1);
+                        heights[idx] = sampleY;
+
+                        mapProbePos.set(wx, sampleY, wz);
+                        BlockState state = mc.level.getBlockState(mapProbePos);
+                        MapColor mcCol = state.getMapColor(mc.level, mapProbePos);
+                        int rgb = (mcCol != null && mcCol.col != 0) ? mcCol.col : 0x5C9638;
+
+                        // Vivid brightness + stronger topographic shading for instant readability!
+                        float shade = 1.14f;
+                        if (gz > 0) {
+                            int diff = sampleY - heights[(gz - 1) * MAP_GRID + gx];
+                            if (diff >= 2) shade = 1.32f;
+                            else if (diff == 1) shade = 1.24f;
+                            else if (diff == -1) shade = 0.96f;
+                            else if (diff <= -2) shade = 0.80f;
+                        }
+
+                        int r = Math.min(255, Math.max(0, Math.round(((rgb >> 16) & 0xFF) * shade)));
+                        int g = Math.min(255, Math.max(0, Math.round(((rgb >> 8) & 0xFF) * shade)));
+                        int b = Math.min(255, Math.max(0, Math.round((rgb & 0xFF) * shade)));
+                        rawMapColors[idx] = 0xFF000000 | (r << 16) | (g << 8) | b;
+                    }
+                }
             }
-            return;
         }
 
-        int half = MAP_GRID / 2;
-        int[] heights = new int[MAP_GRID * MAP_GRID];
+        // Apply Square or true Circle alpha-mask + crisp sleek border ring into NativeImage
+        lastCircleMask = circleMask;
+        float center = (MAP_GRID - 1) * 0.5f;
+        float maxR = MAP_GRID * 0.5f;
 
         for (int gz = 0; gz < MAP_GRID; gz++) {
-            int wz = centerZ + (gz - half) * step;
             for (int gx = 0; gx < MAP_GRID; gx++) {
-                int wx = centerX + (gx - half) * step;
-                int idx = gz * MAP_GRID + gx;
-
-                if (!mc.level.hasChunk(wx >> 4, wz >> 4)) {
-                    mapColors[idx] = editorMode ? ((gx + gz) % 3 == 0 ? 0xFF5D923A : 0xFF4F8232) : 0xFF28303B;
-                    heights[idx] = 64;
-                    continue;
+                int argb = rawMapColors[gz * MAP_GRID + gx];
+                if (circleMask) {
+                    float dx = gx - center;
+                    float dy = gz - center;
+                    float d = (float) Math.hypot(dx, dy);
+                    if (d > maxR) {
+                        argb = 0x00000000; // Transparent outside circle
+                    } else if (d > maxR - 1.3f) {
+                        argb = 0xFF181B20; // Outer dark outline
+                    } else if (d > maxR - 2.4f) {
+                        argb = 0xFF8C96A5; // Sleek metallic ring
+                    }
                 }
-
-                int topY = mc.level.getHeight(Heightmap.Types.WORLD_SURFACE, wx, wz);
-                int sampleY = topY - 1;
-                if (sampleY < -64) sampleY = -64;
-                heights[idx] = sampleY;
-
-                mapProbePos.set(wx, sampleY, wz);
-                BlockState state = mc.level.getBlockState(mapProbePos);
-                MapColor mcCol = state.getMapColor(mc.level, mapProbePos);
-                int rgb = (mcCol != null && mcCol.col != 0) ? mcCol.col : 0x4E7F2F;
-
-                // Subtle topographic shading based on north neighbor
-                float shade = 1.0f;
-                if (gz > 0) {
-                    int diff = sampleY - heights[(gz - 1) * MAP_GRID + gx];
-                    if (diff > 0) shade = 1.12f;
-                    else if (diff < 0) shade = 0.86f;
-                }
-
-                int r = Math.min(255, Math.max(0, Math.round(((rgb >> 16) & 0xFF) * shade)));
-                int g = Math.min(255, Math.max(0, Math.round(((rgb >> 8) & 0xFF) * shade)));
-                int b = Math.min(255, Math.max(0, Math.round((rgb & 0xFF) * shade)));
-                mapColors[idx] = 0xFF000000 | (r << 16) | (g << 8) | b;
+                mapImage.setPixel(gx, gz, argb);
             }
         }
+        mapTexture.upload();
     }
 
     private void renderDirectionCompass(GuiGraphicsExtractor graphics, Font font, float yawDeg, int screenWidth, int screenHeight) {
@@ -763,7 +1076,6 @@ public class KriticHudOverlay implements HudElement {
             }
         }
 
-        // Small center tick marker
         graphics.fill(iw / 2, 0, iw / 2 + 1, 2, TEXT_COLOR);
 
         if (showDeg) {
@@ -773,9 +1085,6 @@ public class KriticHudOverlay implements HudElement {
         graphics.pose().popMatrix();
     }
 
-    /**
-     * Single translucent slate-blue Potion Effects panel to the left of the minimap.
-     */
     private void renderPotionEffects(
             GuiGraphicsExtractor graphics,
             Font font,
@@ -787,6 +1096,8 @@ public class KriticHudOverlay implements HudElement {
         Collection<MobEffectInstance> effects = mc.player.getActiveEffects();
         KriticModule mod = registry.get("potion-effects");
         boolean compact = mod != null && mod.getBool("compact", false);
+        KriticModule mapMod = registry.get("minimap");
+        int mapSize = registry.isEnabled("minimap") && mapMod != null ? mapMod.getInt("mapSize", 92) : 0;
 
         List<String> names = new ArrayList<>();
         List<String> times = new ArrayList<>();
@@ -831,8 +1142,8 @@ public class KriticHudOverlay implements HudElement {
         }
         float boxW = 18 + maxNameW + 14 + maxTimeW + 8;
         float boxH = names.size() * 11 + 8;
-        float defX = Math.max(0.55f, (screenWidth - 78 - boxW) / Math.max(1f, screenWidth));
-        HudBox box = placeBox(ID_POTIONS, "Potions", defX, 0.012f, boxW, boxH, screenWidth, screenHeight);
+        float defX = Math.max(0.45f, (screenWidth - mapSize - 18 - boxW) / Math.max(1f, screenWidth));
+        HudBox box = placeBox(ID_POTIONS, "Potions", defX, 0.014f, boxW, boxH, screenWidth, screenHeight);
 
         graphics.pose().pushMatrix();
         graphics.pose().translate(box.x, box.y);
@@ -842,7 +1153,6 @@ public class KriticHudOverlay implements HudElement {
 
         for (int i = 0; i < names.size(); i++) {
             int ry = 5 + i * 11;
-            // Small crisp color badge representing effect icon
             graphics.fill(6, ry + 1, 12, ry + 7, dotCols.get(i));
             graphics.fill(7, ry + 2, 11, ry + 6, (0xAA << 24) | (dotCols.get(i) & 0x00FFFFFF));
             graphics.text(font, names.get(i), 16, ry, TEXT_COLOR, true);
@@ -852,9 +1162,6 @@ public class KriticHudOverlay implements HudElement {
         graphics.pose().popMatrix();
     }
 
-    /**
-     * Compact Held Item Count pill right below Potions (matches [diamond sword] 1 in reference HUD).
-     */
     private void renderHeldItemPill(
             GuiGraphicsExtractor graphics,
             Font font,
@@ -867,11 +1174,14 @@ public class KriticHudOverlay implements HudElement {
         if (stack.isEmpty() && !editorMode) {
             return;
         }
+        KriticModule mapMod = registry.get("minimap");
+        int mapSize = registry.isEnabled("minimap") && mapMod != null ? mapMod.getInt("mapSize", 92) : 0;
+
         String countTxt = stack.isEmpty() ? "1" : String.valueOf(stack.getCount());
         float bw = 28 + font.width(countTxt) + 4;
         float bh = 22;
-        float defX = Math.max(0.65f, (screenWidth - 78 - bw) / Math.max(1f, screenWidth));
-        HudBox box = placeBox(ID_HELD_ITEM, "HeldItem", defX, 0.142f, bw, bh, screenWidth, screenHeight);
+        float defX = Math.max(0.55f, (screenWidth - mapSize - 18 - bw) / Math.max(1f, screenWidth));
+        HudBox box = placeBox(ID_HELD_ITEM, "HeldItem", defX, 0.145f, bw, bh, screenWidth, screenHeight);
 
         graphics.pose().pushMatrix();
         graphics.pose().translate(box.x, box.y);
@@ -888,9 +1198,6 @@ public class KriticHudOverlay implements HudElement {
         graphics.pose().popMatrix();
     }
 
-    /**
-     * Right-middle Keystrokes matching reference HUD: W / A S D / LMB 0 CPS / RMB 0 CPS.
-     */
     private void renderKeystrokes(
             GuiGraphicsExtractor graphics,
             Font font,
@@ -901,18 +1208,17 @@ public class KriticHudOverlay implements HudElement {
     ) {
         int keyS = 18;
         int gap = 2;
-        float bw = keyS * 3 + gap * 2; // 58px
-        float bh = (keyS + gap) * 2 + 19; // 59px
-        float defX = Math.max(0.75f, (screenWidth - bw - 6) / Math.max(1f, screenWidth));
-        HudBox box = placeBox(ID_KEYSTROKES, "Keystrokes", defX, 0.25f, bw, bh, screenWidth, screenHeight);
+        float bw = keyS * 3 + gap * 2;
+        float bh = (keyS + gap) * 2 + 19;
+        float defX = Math.max(0.75f, (screenWidth - bw - 8) / Math.max(1f, screenWidth));
+        HudBox box = placeBox(ID_KEYSTROKES, "Keystrokes", defX, 0.34f, bw, bh, screenWidth, screenHeight);
 
         graphics.pose().pushMatrix();
         graphics.pose().translate(box.x, box.y);
         graphics.pose().scale(box.scale, box.scale);
 
         int accent = config.accentArgb();
-        boolean wDown = mc.options.keyUp.isDown();
-        drawKeyCap(graphics, font, "W", keyS + gap, 0, keyS, keyS, wDown, accent);
+        drawKeyCap(graphics, font, "W", keyS + gap, 0, keyS, keyS, mc.options.keyUp.isDown(), accent);
         drawKeyCap(graphics, font, "A", 0, keyS + gap, keyS, keyS, mc.options.keyLeft.isDown(), accent);
         drawKeyCap(graphics, font, "S", keyS + gap, keyS + gap, keyS, keyS, mc.options.keyDown.isDown(), accent);
         drawKeyCap(graphics, font, "D", (keyS + gap) * 2, keyS + gap, keyS, keyS, mc.options.keyRight.isDown(), accent);
@@ -927,11 +1233,6 @@ public class KriticHudOverlay implements HudElement {
         graphics.pose().popMatrix();
     }
 
-    /**
-     * Armor + Held Tool durability column.
-     * Supports switching between Numbers & Percentage, Icon-Left / Numbers-Left,
-     * optional background pill, optional durability bar, and configurable slot gap!
-     */
     private void renderArmorStatus(
             GuiGraphicsExtractor graphics,
             Font font,
@@ -966,7 +1267,6 @@ public class KriticHudOverlay implements HudElement {
             return;
         }
 
-        // Preview stacks for HUD editor when empty
         boolean usePreview = stacks.isEmpty();
         int count = usePreview ? 5 : stacks.size();
 
@@ -1011,8 +1311,8 @@ public class KriticHudOverlay implements HudElement {
         float panelW = padX * 2 + 18 + 4 + maxTextW;
         float panelH = padY * 2 + count * rowH + Math.max(0, count - 1) * slotGap;
 
-        float defX = Math.max(0.75f, (screenWidth - panelW - 6) / Math.max(1f, screenWidth));
-        HudBox box = placeBox(ID_ARMOR, "Armor", defX, 0.56f, panelW, panelH, screenWidth, screenHeight);
+        float defX = Math.max(0.75f, (screenWidth - panelW - 8) / Math.max(1f, screenWidth));
+        HudBox box = placeBox(ID_ARMOR, "Armor", defX, 0.62f, panelW, panelH, screenWidth, screenHeight);
 
         graphics.pose().pushMatrix();
         graphics.pose().translate(box.x, box.y);
@@ -1245,7 +1545,6 @@ public class KriticHudOverlay implements HudElement {
                 g.fill(x + w - 1, y + 1, x + w, y + h - 1, border);
             }
         } else {
-            // Smooth rounded pill silhouette matching reference HUD
             if (w >= 6 && h >= 6) {
                 g.fill(x + 2, y, x + w - 2, y + h, bg);
                 g.fill(x + 1, y + 1, x + 2, y + h - 1, bg);
@@ -1324,7 +1623,7 @@ public class KriticHudOverlay implements HudElement {
     }
 
     private void drawDiamondPin(GuiGraphicsExtractor g, int cx, int cy, int color) {
-        g.fill(cx, cy - 3, cx + 1, cy + 4, color);
+        g.fill(cx, cy - 3, cx + 1, cy + 4, 0xCC0A0D12);
         g.fill(cx - 1, cy - 2, cx + 2, cy + 3, color);
         g.fill(cx - 2, cy - 1, cx + 3, cy + 2, color);
         g.fill(cx - 3, cy, cx + 4, cy + 1, color);

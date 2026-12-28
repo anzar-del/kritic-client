@@ -102,6 +102,16 @@ public class KriticClickGuiScreen extends Screen {
     private int activeSliderTrackW = 100;
     private KriticModule.Setting activeModSetting = null;
 
+    // Interactive HSV rainbow color picker overlay state
+    private final KriticColorPicker colorPicker = new KriticColorPicker("#3B82F6");
+    private String openColorTarget = null; // null | "theme" | "wp" | "wp-item:<idx>" | "mod:<key>"
+    private String justClosedColorTarget = null;
+    private KriticModule.Setting openColorSetting = null;
+    private KriticConfig.Waypoint openColorWaypoint = null;
+    private int pickerX, pickerY;
+    private static final int PICKER_W = 224;
+    private static final int PICKER_H = 112;
+
     private EditBox searchBox;
     private EditBox wpNameBox;
     private EditBox wpXBox;
@@ -292,6 +302,10 @@ public class KriticClickGuiScreen extends Screen {
             renderSettingsTab(g, mouseX, mouseY);
         } else {
             renderWaypointsTab(g, mouseX, mouseY);
+        }
+
+        if (openColorTarget != null) {
+            renderColorPickerOverlay(g, mouseX, mouseY);
         }
 
         g.pose().popMatrix();
@@ -587,8 +601,20 @@ public class KriticClickGuiScreen extends Screen {
             if (ry > winY + winH - 32) break;
             drawStyledBox(g, sx, ry, innerW, 24, alphaRgb(CARD_RGB, 1.0f), CARD_BORDER);
             g.text(font, s.label, sx + 10, ry + 8, TEXT, false);
-            drawStyledBox(g, right - 104, ry + 3, 96, 18, 0xFF141517, TAB_BORDER);
-            g.text(font, font.plainSubstrByWidth(s.asString(), 86), right - 98, ry + 8, config.accentArgb(), true);
+            if (isColorSetting(s)) {
+                int argb = 0xFF000000 | KriticConfig.parseHexRgb(s.asString(), 0x3B82F6);
+                int btnX = right - 118;
+                boolean btnHover = hit(mouseX, mouseY, btnX, ry + 3, 110, 18);
+                boolean isOpen = ("mod:" + s.key).equals(openColorTarget);
+                drawStyledBox(g, btnX, ry + 3, 110, 18, btnHover ? OPTIONS_HOVER : 0xFF141517, isOpen ? 0xFFFFFFFF : TAB_BORDER);
+                g.fill(btnX + 4, ry + 6, btnX + 18, ry + 18, argb);
+                g.fill(btnX + 4, ry + 6, btnX + 18, ry + 7, 0x55FFFFFF);
+                g.text(font, s.asString().toUpperCase(), btnX + 23, ry + 8, TEXT, true);
+                g.text(font, "PICK", btnX + 110 - font.width("PICK") - 5, ry + 8, config.accentArgb(), false);
+            } else {
+                drawStyledBox(g, right - 104, ry + 3, 96, 18, 0xFF141517, TAB_BORDER);
+                g.text(font, font.plainSubstrByWidth(s.asString(), 86), right - 98, ry + 8, config.accentArgb(), true);
+            }
             ry += 30;
         }
     }
@@ -598,25 +624,34 @@ public class KriticClickGuiScreen extends Screen {
         int right = winX + winW - 12;
         int innerW = right - sx;
         int halfW = (innerW - 8) / 2;
-        int sy = winY + headerH + 12;
+        int sy = winY + headerH + 10;
 
         g.text(font, "THEME & LAUNCHER COLOR", sx, sy, config.accentArgb(), true);
         sy += 12;
 
-        // Live theme accent color swatches
-        drawStyledBox(g, sx, sy, innerW, 28, alphaRgb(CARD_RGB, 1.0f), CARD_BORDER);
+        // Live theme accent color swatches + full rainbow HSV color picker button
+        drawStyledBox(g, sx, sy, innerW, 26, alphaRgb(CARD_RGB, 1.0f), CARD_BORDER);
+        int pickBtnW = 58;
+        int availSwW = innerW - 16 - pickBtnW - 6;
         int swX = sx + 8;
-        int swW = Math.max(40, (innerW - 16 - (THEME_PRESETS.length - 1) * 5) / THEME_PRESETS.length);
+        int swW = Math.max(32, (availSwW - (THEME_PRESETS.length - 1) * 4) / THEME_PRESETS.length);
         for (String[] preset : THEME_PRESETS) {
             int argb = 0xFF000000 | KriticConfig.parseHexRgb(preset[1], 0x3B82F6);
             boolean active = preset[1].equalsIgnoreCase(config.themeColorHex);
-            boolean hover = hit(mouseX, mouseY, swX, sy + 4, swW, 20);
-            drawStyledBox(g, swX, sy + 4, swW, 20, argb, active ? 0xFFFFFFFF : (hover ? 0xAAFFFFFF : 0x22000000));
+            boolean hover = hit(mouseX, mouseY, swX, sy + 4, swW, 18);
+            drawStyledBox(g, swX, sy + 4, swW, 18, argb, active ? 0xFFFFFFFF : (hover ? 0xAAFFFFFF : 0x22000000));
             int lblCol = "#E2E8F0".equalsIgnoreCase(preset[1]) ? 0xFF111419 : 0xFFFFFFFF;
-            g.text(font, preset[0], swX + (swW - font.width(preset[0])) / 2, sy + 10, lblCol, !"#E2E8F0".equalsIgnoreCase(preset[1]));
-            swX += swW + 5;
+            String lbl = font.plainSubstrByWidth(preset[0], swW - 4);
+            g.text(font, lbl, swX + (swW - font.width(lbl)) / 2, sy + 9, lblCol, !"#E2E8F0".equalsIgnoreCase(preset[1]));
+            swX += swW + 4;
         }
-        sy += 34;
+        int pickBtnX = right - 8 - pickBtnW;
+        boolean pickHover = hit(mouseX, mouseY, pickBtnX, sy + 4, pickBtnW, 18);
+        boolean pickOpen = "theme".equals(openColorTarget);
+        drawStyledBox(g, pickBtnX, sy + 4, pickBtnW, 18, pickHover ? OPTIONS_HOVER : 0xFF141517, pickOpen ? 0xFFFFFFFF : config.accentArgb());
+        g.fill(pickBtnX + 4, sy + 7, pickBtnX + 16, sy + 19, config.accentArgb());
+        g.text(font, "PICK", pickBtnX + 22, sy + 9, TEXT, true);
+        sy += 31;
 
         // Shape Profile Switcher: Rounded / Rounded Square / Square
         g.text(font, "MODULE & HUD SHAPE PROFILE", sx, sy, config.accentArgb(), true);
@@ -625,66 +660,75 @@ public class KriticClickGuiScreen extends Screen {
         for (int i = 0; i < BOX_STYLES.length; i++) {
             int bx = sx + i * (stW + 6);
             boolean active = BOX_STYLES[i][1].equalsIgnoreCase(config.boxStyle);
-            boolean hover = hit(mouseX, mouseY, bx, sy, stW, 22);
-            drawStyledBox(g, bx, sy, stW, 22, active ? config.accentArgb() : (hover ? CARD_HOVER_RGB | 0xFF000000 : alphaRgb(CARD_RGB, 1.0f)), active ? 0xFFFFFFFF : CARD_BORDER);
-            g.text(font, BOX_STYLES[i][0], bx + (stW - font.width(BOX_STYLES[i][0])) / 2, sy + 7, TEXT, active);
+            boolean hover = hit(mouseX, mouseY, bx, sy, stW, 20);
+            drawStyledBox(g, bx, sy, stW, 20, active ? config.accentArgb() : (hover ? CARD_HOVER_RGB | 0xFF000000 : alphaRgb(CARD_RGB, 1.0f)), active ? 0xFFFFFFFF : CARD_BORDER);
+            g.text(font, BOX_STYLES[i][0], bx + (stW - font.width(BOX_STYLES[i][0])) / 2, sy + 6, TEXT, active);
         }
-        sy += 30;
+        sy += 26;
 
-        // Sliders: GUI Opacity & ClickGUI Scale
-        drawStyledBox(g, sx, sy, innerW, 24, alphaRgb(CARD_RGB, 1.0f), CARD_BORDER);
-        g.text(font, "GUI Opacity", sx + 10, sy + 8, TEXT, false);
+        // Sliders: GUI Opacity, ClickGUI Scale & Home Screen Scale
+        drawStyledBox(g, sx, sy, innerW, 22, alphaRgb(CARD_RGB, 1.0f), CARD_BORDER);
+        g.text(font, "GUI Opacity", sx + 10, sy + 7, TEXT, false);
         String opPct = Math.round(config.guiOpacity * 100f) + "%";
-        g.text(font, opPct, sx + 132 - font.width(opPct), sy + 8, config.accentArgb(), true);
-        int opTrackX = sx + 144;
+        g.text(font, opPct, sx + 136 - font.width(opPct), sy + 7, config.accentArgb(), true);
+        int opTrackX = sx + 148;
         int opTrackW = right - opTrackX - 12;
-        drawSlider(g, opTrackX, sy + 10, opTrackW, (config.guiOpacity - 0.20f) / (0.96f - 0.20f), config.accentArgb());
-        sy += 28;
+        drawSlider(g, opTrackX, sy + 9, opTrackW, (config.guiOpacity - 0.20f) / (0.96f - 0.20f), config.accentArgb());
+        sy += 25;
 
-        drawStyledBox(g, sx, sy, innerW, 24, alphaRgb(CARD_RGB, 1.0f), CARD_BORDER);
-        g.text(font, "ClickGUI Scale", sx + 10, sy + 8, TEXT, false);
+        drawStyledBox(g, sx, sy, innerW, 22, alphaRgb(CARD_RGB, 1.0f), CARD_BORDER);
+        g.text(font, "ClickGUI Scale", sx + 10, sy + 7, TEXT, false);
         String scPct = Math.round(config.guiScale * 100f) + "%";
-        g.text(font, scPct, sx + 132 - font.width(scPct), sy + 8, config.accentArgb(), true);
-        int scTrackX = sx + 144;
+        g.text(font, scPct, sx + 136 - font.width(scPct), sy + 7, config.accentArgb(), true);
+        int scTrackX = sx + 148;
         int scTrackW = right - scTrackX - 12;
-        drawSlider(g, scTrackX, sy + 10, scTrackW, (config.guiScale - 0.70f) / (1.35f - 0.70f), config.accentArgb());
-        sy += 30;
+        drawSlider(g, scTrackX, sy + 9, scTrackW, (config.guiScale - 0.70f) / (1.35f - 0.70f), config.accentArgb());
+        sy += 25;
+
+        drawStyledBox(g, sx, sy, innerW, 22, alphaRgb(CARD_RGB, 1.0f), CARD_BORDER);
+        g.text(font, "Home Screen Scale", sx + 10, sy + 7, TEXT, false);
+        String tsPct = Math.round(config.titleScale * 100f) + "%";
+        g.text(font, tsPct, sx + 136 - font.width(tsPct), sy + 7, config.accentArgb(), true);
+        int tsTrackX = sx + 148;
+        int tsTrackW = right - tsTrackX - 12;
+        drawSlider(g, tsTrackX, sy + 9, tsTrackW, (config.titleScale - 0.70f) / (1.35f - 0.70f), config.accentArgb());
+        sy += 27;
 
         // 2x2 Toggles: Blur | Custom Title | Custom Pause | Auto-Update
-        drawStyledBox(g, sx, sy, halfW, 24, alphaRgb(CARD_RGB, 1.0f), CARD_BORDER);
-        g.text(font, "GUI Blur", sx + 10, sy + 8, TEXT, false);
-        drawPillSwitch(g, sx + halfW - 42, sy + 4, config.guiBlur);
+        drawStyledBox(g, sx, sy, halfW, 22, alphaRgb(CARD_RGB, 1.0f), CARD_BORDER);
+        g.text(font, "GUI Blur", sx + 10, sy + 7, TEXT, false);
+        drawPillSwitch(g, sx + halfW - 42, sy + 3, config.guiBlur);
 
-        drawStyledBox(g, sx + halfW + 8, sy, halfW, 24, alphaRgb(CARD_RGB, 1.0f), CARD_BORDER);
-        g.text(font, "Custom Title", sx + halfW + 18, sy + 8, TEXT, false);
-        drawPillSwitch(g, right - 42, sy + 4, config.customTitleScreen);
-        sy += 28;
+        drawStyledBox(g, sx + halfW + 8, sy, halfW, 22, alphaRgb(CARD_RGB, 1.0f), CARD_BORDER);
+        g.text(font, "Custom Title", sx + halfW + 18, sy + 7, TEXT, false);
+        drawPillSwitch(g, right - 42, sy + 3, config.customTitleScreen);
+        sy += 25;
 
-        drawStyledBox(g, sx, sy, halfW, 24, alphaRgb(CARD_RGB, 1.0f), CARD_BORDER);
-        g.text(font, "Custom Pause", sx + 10, sy + 8, TEXT, false);
-        drawPillSwitch(g, sx + halfW - 42, sy + 4, config.customPauseMenu);
+        drawStyledBox(g, sx, sy, halfW, 22, alphaRgb(CARD_RGB, 1.0f), CARD_BORDER);
+        g.text(font, "Custom Pause", sx + 10, sy + 7, TEXT, false);
+        drawPillSwitch(g, sx + halfW - 42, sy + 3, config.customPauseMenu);
 
-        drawStyledBox(g, sx + halfW + 8, sy, halfW, 24, alphaRgb(CARD_RGB, 1.0f), CARD_BORDER);
-        g.text(font, "Auto-Update", sx + halfW + 18, sy + 8, TEXT, false);
-        drawPillSwitch(g, right - 42, sy + 4, config.autoUpdate);
-        sy += 30;
+        drawStyledBox(g, sx + halfW + 8, sy, halfW, 22, alphaRgb(CARD_RGB, 1.0f), CARD_BORDER);
+        g.text(font, "Auto-Update", sx + halfW + 18, sy + 7, TEXT, false);
+        drawPillSwitch(g, right - 42, sy + 3, config.autoUpdate);
+        sy += 27;
 
         // Keybinds compact row
         g.text(font, "KEYBINDS:  R-Shift Menu  ·  B Waypoint  ·  N Toggle  ·  C Zoom  ·  G Fullbright", sx, sy, MUTED, false);
-        sy += 16;
+        sy += 13;
 
         // Auto-Update status + Check + Reset Defaults
-        drawStyledBox(g, sx, sy, innerW, 24, alphaRgb(CARD_RGB, 1.0f), CARD_BORDER);
-        g.text(font, font.plainSubstrByWidth("Updater: " + KriticAutoUpdater.getStatus(), innerW - 76), sx + 10, sy + 8, MUTED, false);
+        drawStyledBox(g, sx, sy, innerW, 22, alphaRgb(CARD_RGB, 1.0f), CARD_BORDER);
+        g.text(font, font.plainSubstrByWidth("Updater: " + KriticAutoUpdater.getStatus(), innerW - 76), sx + 10, sy + 7, MUTED, false);
         int chkX = right - 64;
-        boolean chkHover = hit(mouseX, mouseY, chkX, sy + 3, 56, 18);
-        drawStyledBox(g, chkX, sy + 3, 56, 18, chkHover ? OPTIONS_HOVER : OPTIONS_BG, TAB_BORDER);
-        g.text(font, "Check", chkX + (56 - font.width("Check")) / 2, sy + 8, TEXT, false);
-        sy += 30;
+        boolean chkHover = hit(mouseX, mouseY, chkX, sy + 2, 56, 18);
+        drawStyledBox(g, chkX, sy + 2, 56, 18, chkHover ? OPTIONS_HOVER : OPTIONS_BG, TAB_BORDER);
+        g.text(font, "Check", chkX + (56 - font.width("Check")) / 2, sy + 7, TEXT, false);
+        sy += 27;
 
-        boolean rstHover = hit(mouseX, mouseY, sx, sy, 142, 22);
-        drawStyledBox(g, sx, sy, 142, 22, rstHover ? DISABLED_BAR_HOVER : DISABLED_BAR, DISABLED_BAR);
-        g.text(font, "Reset Defaults", sx + (142 - font.width("Reset Defaults")) / 2, sy + 7, TEXT, true);
+        boolean rstHover = hit(mouseX, mouseY, sx, sy, 142, 21);
+        drawStyledBox(g, sx, sy, 142, 21, rstHover ? DISABLED_BAR_HOVER : DISABLED_BAR, DISABLED_BAR);
+        g.text(font, "Reset Defaults", sx + (142 - font.width("Reset Defaults")) / 2, sy + 6, TEXT, true);
     }
 
     private void renderWaypointsTab(GuiGraphicsExtractor g, double mouseX, double mouseY) {
@@ -700,13 +744,22 @@ public class KriticClickGuiScreen extends Screen {
         drawStyledBox(g, right - badgeW, winY + headerH + 9, badgeW, 15, 0xFF282B30, config.accentArgb());
         g.text(font, serverLabel, right - badgeW + 6, winY + headerH + 13, config.accentArgb(), true);
 
-        // Color swatches next to XYZ boxes
-        int cx = sx + 280;
-        for (String hex : WP_COLORS) {
+        // Live color picker button + 4 quick swatches next to XYZ boxes
+        int wpArgb = 0xFF000000 | KriticConfig.parseHexRgb(wpColorHex, 0x3B82F6);
+        int pickX = sx + 280;
+        boolean pickHover = hit(mouseX, mouseY, pickX, winY + headerH + 34, 54, 18);
+        boolean pickOpen = "wp".equals(openColorTarget);
+        drawStyledBox(g, pickX, winY + headerH + 34, 54, 18, pickHover ? OPTIONS_HOVER : 0xFF141517, pickOpen ? 0xFFFFFFFF : wpArgb);
+        g.fill(pickX + 3, winY + headerH + 37, pickX + 15, winY + headerH + 49, wpArgb);
+        g.text(font, "PICK", pickX + 20, winY + headerH + 39, TEXT, true);
+
+        int cx = pickX + 58;
+        for (int ci = 0; ci < Math.min(4, WP_COLORS.length); ci++) {
+            String hex = WP_COLORS[ci];
             int argb = 0xFF000000 | KriticConfig.parseHexRgb(hex, 0x29B06B);
             boolean sel = hex.equalsIgnoreCase(wpColorHex);
-            drawStyledBox(g, cx, winY + headerH + 34, 15, 18, argb, sel ? 0xFFFFFFFF : 0x22000000);
-            cx += 18;
+            drawStyledBox(g, cx, winY + headerH + 34, 14, 18, argb, sel ? 0xFFFFFFFF : 0x22000000);
+            cx += 17;
         }
 
         int saveX = right - 86;
@@ -718,6 +771,25 @@ public class KriticClickGuiScreen extends Screen {
         int listBottom = winY + winH - 12;
         g.fill(sx, listTop - 4, right, listTop - 3, 0xFF2B2D32);
 
+        // Right column: interactive clickable live minimap pin-dropper
+        int mapSize = Math.max(96, Math.min(132, listBottom - listTop - 46));
+        int mapX = right - mapSize - 4;
+        int mapY = listTop + 18;
+        int listRight = mapX - 10;
+
+        g.text(font, "CLICK MAP TO MARK", mapX + (mapSize - font.width("CLICK MAP TO MARK")) / 2, listTop + 4, config.accentArgb(), true);
+        if (mc.player != null) {
+            hudOverlay.renderClickableMinimapPreview(g, font, mc, mapX, mapY, mapSize);
+            BlockPos pPos = mc.player.blockPosition();
+            String youCoords = pPos.getX() + ", " + pPos.getY() + ", " + pPos.getZ();
+            g.text(font, youCoords, mapX + (mapSize - font.width(youCoords)) / 2, mapY + mapSize + 6, TEXT, false);
+        } else {
+            drawStyledBox(g, mapX, mapY, mapSize, mapSize, alphaRgb(CARD_RGB, 1.0f), CARD_BORDER);
+            g.text(font, "Join a world", mapX + (mapSize - font.width("Join a world")) / 2, mapY + mapSize / 2 - 4, MUTED, false);
+        }
+        String hint = "Drops pin with picker color";
+        g.text(font, font.plainSubstrByWidth(hint, mapSize + 6), mapX + (mapSize - font.width(font.plainSubstrByWidth(hint, mapSize + 6))) / 2, mapY + mapSize + 19, MUTED, false);
+
         List<KriticConfig.Waypoint> serverPoints = new ArrayList<>();
         for (KriticConfig.Waypoint wp : config.waypoints) {
             if (wp.matchesServer(serverKey)) {
@@ -726,8 +798,9 @@ public class KriticClickGuiScreen extends Screen {
         }
 
         if (serverPoints.isEmpty()) {
-            String msg = "No waypoints saved for " + serverLabel + ". Press B in-game or add above.";
-            g.text(font, font.plainSubstrByWidth(msg, right - sx - 10), sx + 6, listTop + 34, MUTED, false);
+            String msg = "No waypoints yet for " + serverLabel + ".";
+            g.text(font, font.plainSubstrByWidth(msg, listRight - sx - 8), sx + 6, listTop + 26, MUTED, false);
+            g.text(font, font.plainSubstrByWidth("Press B, click Save, or click the map →", listRight - sx - 8), sx + 6, listTop + 40, MUTED, false);
             return;
         }
 
@@ -736,24 +809,28 @@ public class KriticClickGuiScreen extends Screen {
         int ry = listTop;
         for (KriticConfig.Waypoint wp : serverPoints) {
             if (ry + rowH > listBottom) break;
-            drawStyledBox(g, sx, ry, right - sx, rowH - 2, alphaRgb(CARD_RGB, 1.0f), wp.enabled ? wp.argbColor() : CARD_BORDER);
-            g.fill(sx + 8, ry + 8, sx + 16, ry + 16, wp.argbColor());
+            int rowW = listRight - sx;
+            drawStyledBox(g, sx, ry, rowW, rowH - 2, alphaRgb(CARD_RGB, 1.0f), wp.enabled ? wp.argbColor() : CARD_BORDER);
+            // Clickable color swatch dot to recolor any saved waypoint
+            g.fill(sx + 6, ry + 6, sx + 18, ry + 18, wp.argbColor());
+            g.fill(sx + 6, ry + 6, sx + 18, ry + 7, 0x55FFFFFF);
 
+            int delX = listRight - 34;
+            int togX = delX - 42;
             double dist = Math.sqrt(playerPos.distSqr(new BlockPos(wp.x, wp.y, wp.z)));
             String distStr = WorldProjection.formatDistance(dist, false);
-            g.text(font, wp.name + " · " + distStr, sx + 22, ry + 8, wp.argbColor(), true);
-
+            String title = wp.name + " · " + distStr;
             String coords = wp.x + ", " + wp.y + ", " + wp.z;
-            g.text(font, coords, sx + 190, ry + 8, MUTED, false);
+            int maxTitleW = Math.max(60, togX - (sx + 24) - 6);
+            g.text(font, font.plainSubstrByWidth(title, maxTitleW), sx + 23, ry + 4, wp.argbColor(), true);
+            g.text(font, font.plainSubstrByWidth(coords, maxTitleW), sx + 23, ry + 13, MUTED, false);
 
-            int delX = right - 44;
-            drawStyledBox(g, delX, ry + 4, 38, 16, DISABLED_BAR, DISABLED_BAR);
-            g.text(font, "DEL", delX + 10, ry + 8, TEXT, true);
+            drawStyledBox(g, delX, ry + 4, 30, 16, DISABLED_BAR, DISABLED_BAR);
+            g.text(font, "DEL", delX + (30 - font.width("DEL")) / 2, ry + 8, TEXT, true);
 
-            int togX = delX - 54;
-            drawStyledBox(g, togX, ry + 4, 48, 16, wp.enabled ? ENABLED_BAR : OPTIONS_BG, wp.enabled ? ENABLED_BAR : TAB_BORDER);
+            drawStyledBox(g, togX, ry + 4, 38, 16, wp.enabled ? ENABLED_BAR : OPTIONS_BG, wp.enabled ? ENABLED_BAR : TAB_BORDER);
             String tTxt = wp.enabled ? "ON" : "OFF";
-            g.text(font, tTxt, togX + (48 - font.width(tTxt)) / 2, ry + 8, TEXT, true);
+            g.text(font, tTxt, togX + (38 - font.width(tTxt)) / 2, ry + 8, TEXT, true);
             ry += rowH;
         }
     }
@@ -790,6 +867,23 @@ public class KriticClickGuiScreen extends Screen {
         if (event.button() != 0) return false;
         double mouseX = toGuiX(event.x());
         double mouseY = toGuiY(event.y());
+        justClosedColorTarget = null;
+
+        // Interactive HSV color picker overlay gets priority
+        if (openColorTarget != null) {
+            if (hit(mouseX, mouseY, pickerX + PICKER_W - 18, pickerY - 16, 18, 16)) {
+                closeColorPicker(true);
+                return true;
+            }
+            if (colorPicker.mouseClicked(mouseX, mouseY)) {
+                applyColorFromPicker();
+                return true;
+            }
+            if (hit(mouseX, mouseY, pickerX, pickerY - 16, PICKER_W, PICKER_H + 16)) {
+                return true;
+            }
+            closeColorPicker(true);
+        }
 
         // Header tabs
         Tab[] tabs = {Tab.MODULES, Tab.SETTINGS, Tab.WAYPOINTS};
@@ -806,6 +900,7 @@ public class KriticClickGuiScreen extends Screen {
                 activeTab = tabs[i];
                 editingModule = null;
                 scrollOffset = 0;
+                closeColorPicker(false);
                 return true;
             }
             tx += tw + tabGap;
@@ -855,6 +950,12 @@ public class KriticClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        if (openColorTarget != null && colorPicker.isDragging()) {
+            if (colorPicker.mouseDragged(toGuiX(event.x()), toGuiY(event.y()))) {
+                applyColorFromPicker();
+                return true;
+            }
+        }
         if (activeSliderKey != null) {
             applySliderAt(toGuiX(event.x()));
             return true;
@@ -864,6 +965,12 @@ public class KriticClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        if (colorPicker.isDragging()) {
+            colorPicker.stopDrag();
+            applyColorFromPicker();
+            saveColorTarget();
+            return true;
+        }
         if (activeSliderKey != null) {
             if (activeSliderKey.startsWith("mod:")) registry.saveToConfig(config);
             else config.save();
@@ -884,6 +991,8 @@ public class KriticClickGuiScreen extends Screen {
         } else if ("gui-scale".equals(activeSliderKey)) {
             config.guiScale = Math.round((0.70f + pct * (1.35f - 0.70f)) * 100f) / 100f;
             syncScaledWidgetBounds();
+        } else if ("title-scale".equals(activeSliderKey)) {
+            config.titleScale = Math.round((0.70f + pct * (1.35f - 0.70f)) * 100f) / 100f;
         } else if (activeModSetting != null) {
             int val = activeModSetting.min + Math.round(pct * (activeModSetting.max - activeModSetting.min));
             activeModSetting.value = Math.max(activeModSetting.min, Math.min(activeModSetting.max, val));
@@ -1017,29 +1126,23 @@ public class KriticClickGuiScreen extends Screen {
         ry += boolRows * 24 + (boolRows > 0 ? 8 : 0);
 
         for (KriticModule.Setting s : strSettings) {
-            if (hit(mouseX, mouseY, right - 104, ry + 2, 96, 20)) {
-                if (s.key.toLowerCase().contains("color")) {
-                    String cur = s.asString();
-                    int idx = 0;
-                    for (int ci = 0; ci < WP_COLORS.length; ci++) {
-                        if (WP_COLORS[ci].equalsIgnoreCase(cur)) {
-                            idx = (ci + 1) % WP_COLORS.length;
-                            break;
-                        }
-                    }
-                    s.value = WP_COLORS[idx];
-                } else {
-                    String[] presets = {"gg", "GG!", "Good game!", "gf"};
-                    String cur = s.asString();
-                    int idx = 0;
-                    for (int pi = 0; pi < presets.length; pi++) {
-                        if (presets[pi].equals(cur)) {
-                            idx = (pi + 1) % presets.length;
-                            break;
-                        }
-                    }
-                    s.value = presets[idx];
+            if (isColorSetting(s)) {
+                int btnX = right - 118;
+                if (hit(mouseX, mouseY, btnX, ry + 2, 110, 20)) {
+                    openColorPicker("mod:" + s.key, s.asString(), s, null, right - 8, ry + 26);
+                    return true;
                 }
+            } else if (hit(mouseX, mouseY, right - 104, ry + 2, 96, 20)) {
+                String[] presets = {"gg", "GG!", "Good game!", "gf"};
+                String cur = s.asString();
+                int idx = 0;
+                for (int pi = 0; pi < presets.length; pi++) {
+                    if (presets[pi].equals(cur)) {
+                        idx = (pi + 1) % presets.length;
+                        break;
+                    }
+                }
+                s.value = presets[idx];
                 registry.saveToConfig(config);
                 return true;
             }
@@ -1053,94 +1156,113 @@ public class KriticClickGuiScreen extends Screen {
         int right = winX + winW - 12;
         int innerW = right - sx;
         int halfW = (innerW - 8) / 2;
-        int sy = winY + headerH + 24;
+        int sy = winY + headerH + 22;
 
-        // Theme accent color swatches
+        // Theme accent color swatches + rainbow HSV picker button
+        int pickBtnW = 58;
+        int availSwW = innerW - 16 - pickBtnW - 6;
         int swX = sx + 8;
-        int swW = Math.max(40, (innerW - 16 - (THEME_PRESETS.length - 1) * 5) / THEME_PRESETS.length);
+        int swW = Math.max(32, (availSwW - (THEME_PRESETS.length - 1) * 4) / THEME_PRESETS.length);
         for (String[] preset : THEME_PRESETS) {
-            if (hit(mouseX, mouseY, swX, sy + 4, swW, 20)) {
+            if (hit(mouseX, mouseY, swX, sy + 4, swW, 18)) {
                 config.themeColorHex = preset[1];
                 wpColorHex = preset[1];
                 config.save();
                 return true;
             }
-            swX += swW + 5;
+            swX += swW + 4;
         }
-        sy += 34 + 12;
+        int pickBtnX = right - 8 - pickBtnW;
+        if (hit(mouseX, mouseY, pickBtnX, sy + 4, pickBtnW, 18)) {
+            openColorPicker("theme", config.themeColorHex, null, null, right - 8, sy + 32);
+            return true;
+        }
+        sy += 31 + 12;
 
         // Box shape profile switcher
         int stW = (innerW - 12) / 3;
         for (int i = 0; i < BOX_STYLES.length; i++) {
             int bx = sx + i * (stW + 6);
-            if (hit(mouseX, mouseY, bx, sy, stW, 22)) {
+            if (hit(mouseX, mouseY, bx, sy, stW, 20)) {
                 config.boxStyle = BOX_STYLES[i][1];
                 config.save();
                 return true;
             }
         }
-        sy += 30;
+        sy += 26;
 
         // Opacity slider
-        int opTrackX = sx + 144;
+        int opTrackX = sx + 148;
         int opTrackW = right - opTrackX - 12;
-        if (hit(mouseX, mouseY, opTrackX - 6, sy, opTrackW + 12, 24)) {
+        if (hit(mouseX, mouseY, opTrackX - 6, sy, opTrackW + 12, 22)) {
             activeSliderKey = "gui-opacity";
             activeSliderTrackX = opTrackX;
             activeSliderTrackW = opTrackW;
             applySliderAt(mouseX);
             return true;
         }
-        sy += 28;
+        sy += 25;
 
-        // Scale slider
-        int scTrackX = sx + 144;
+        // ClickGUI Scale slider
+        int scTrackX = sx + 148;
         int scTrackW = right - scTrackX - 12;
-        if (hit(mouseX, mouseY, scTrackX - 6, sy, scTrackW + 12, 24)) {
+        if (hit(mouseX, mouseY, scTrackX - 6, sy, scTrackW + 12, 22)) {
             activeSliderKey = "gui-scale";
             activeSliderTrackX = scTrackX;
             activeSliderTrackW = scTrackW;
             applySliderAt(mouseX);
             return true;
         }
-        sy += 30;
+        sy += 25;
+
+        // Home Screen Scale slider
+        int tsTrackX = sx + 148;
+        int tsTrackW = right - tsTrackX - 12;
+        if (hit(mouseX, mouseY, tsTrackX - 6, sy, tsTrackW + 12, 22)) {
+            activeSliderKey = "title-scale";
+            activeSliderTrackX = tsTrackX;
+            activeSliderTrackW = tsTrackW;
+            applySliderAt(mouseX);
+            return true;
+        }
+        sy += 27;
 
         // Blur | Custom Title
-        if (hit(mouseX, mouseY, sx + halfW - 44, sy + 2, 42, 20)) {
+        if (hit(mouseX, mouseY, sx + halfW - 44, sy + 1, 42, 20)) {
             config.guiBlur = !config.guiBlur;
             config.save();
             return true;
         }
-        if (hit(mouseX, mouseY, right - 44, sy + 2, 42, 20)) {
+        if (hit(mouseX, mouseY, right - 44, sy + 1, 42, 20)) {
             config.customTitleScreen = !config.customTitleScreen;
             config.save();
             return true;
         }
-        sy += 28;
+        sy += 25;
 
         // Custom Pause | Auto-Update
-        if (hit(mouseX, mouseY, sx + halfW - 44, sy + 2, 42, 20)) {
+        if (hit(mouseX, mouseY, sx + halfW - 44, sy + 1, 42, 20)) {
             config.customPauseMenu = !config.customPauseMenu;
             config.save();
             return true;
         }
-        if (hit(mouseX, mouseY, right - 44, sy + 2, 42, 20)) {
+        if (hit(mouseX, mouseY, right - 44, sy + 1, 42, 20)) {
             config.autoUpdate = !config.autoUpdate;
             config.save();
             return true;
         }
-        sy += 30 + 16;
+        sy += 27 + 13;
 
         // Check update button
         int chkX = right - 64;
-        if (hit(mouseX, mouseY, chkX, sy + 3, 56, 18)) {
+        if (hit(mouseX, mouseY, chkX, sy + 2, 56, 18)) {
             KriticAutoUpdater.checkAsync(config, true);
             return true;
         }
-        sy += 30;
+        sy += 27;
 
         // Reset defaults
-        if (hit(mouseX, mouseY, sx, sy, 142, 22)) {
+        if (hit(mouseX, mouseY, sx, sy, 142, 21)) {
             registry.resetDefaults(config);
             return true;
         }
@@ -1153,13 +1275,20 @@ public class KriticClickGuiScreen extends Screen {
         int sx = mainX() + 10;
         int right = winX + winW - 12;
 
-        int cx = sx + 280;
-        for (String hex : WP_COLORS) {
-            if (hit(mouseX, mouseY, cx, winY + headerH + 34, 15, 18)) {
-                wpColorHex = hex;
+        // Full rainbow HSV color picker toggle button
+        int pickX = sx + 280;
+        if (hit(mouseX, mouseY, pickX, winY + headerH + 34, 54, 18)) {
+            openColorPicker("wp", wpColorHex, null, null, pickX + PICKER_W, winY + headerH + 74);
+            return true;
+        }
+
+        int cx = pickX + 58;
+        for (int ci = 0; ci < Math.min(4, WP_COLORS.length); ci++) {
+            if (hit(mouseX, mouseY, cx, winY + headerH + 34, 14, 18)) {
+                wpColorHex = WP_COLORS[ci];
                 return true;
             }
-            cx += 18;
+            cx += 17;
         }
 
         int saveX = right - 86;
@@ -1178,20 +1307,60 @@ public class KriticClickGuiScreen extends Screen {
         }
 
         int listTop = winY + headerH + 62;
+        int listBottom = winY + winH - 12;
+        int mapSize = Math.max(96, Math.min(132, listBottom - listTop - 46));
+        int mapX = right - mapSize - 4;
+        int mapY = listTop + 18;
+        int listRight = mapX - 10;
+
+        // Click directly on live minimap preview to mark a waypoint at that world coordinate!
+        if (mc.player != null && hit(mouseX, mouseY, mapX, mapY, mapSize, mapSize)) {
+            BlockPos playerPos = mc.player.blockPosition();
+            int step = hudOverlay.getMinimapZoom();
+            double worldRadius = (64 / 2.0) * step;
+            double relX = (mouseX - (mapX + mapSize * 0.5)) / (mapSize * 0.5);
+            double relZ = (mouseY - (mapY + mapSize * 0.5)) / (mapSize * 0.5);
+            int wx = playerPos.getX() + (int) Math.round(relX * worldRadius);
+            int wy = playerPos.getY();
+            int wz = playerPos.getZ() + (int) Math.round(relZ * worldRadius);
+
+            wpXBox.setValue(String.valueOf(wx));
+            wpYBox.setValue(String.valueOf(wy));
+            wpZBox.setValue(String.valueOf(wz));
+
+            String dim = mc.level != null ? mc.level.dimension().identifier().toString() : "minecraft:overworld";
+            String name = wpNameBox.getValue().trim();
+            if (name.isEmpty()) {
+                long count = config.waypoints.stream().filter(w -> w.matchesServer(serverKey)).count();
+                name = "Pin " + (count + 1);
+            }
+            config.waypoints.add(new KriticConfig.Waypoint(name, dim, serverKey, wx, wy, wz, wpColorHex));
+            config.save();
+            wpNameBox.setValue("");
+            return true;
+        }
+
         int rowH = 26;
         int ry = listTop;
         for (int i = 0; i < config.waypoints.size(); i++) {
             KriticConfig.Waypoint wp = config.waypoints.get(i);
             if (!wp.matchesServer(serverKey)) continue;
+            if (ry + rowH > listBottom) break;
 
-            int delX = right - 44;
-            int togX = delX - 54;
-            if (hit(mouseX, mouseY, delX, ry + 4, 38, 16)) {
+            // Click color square on a saved waypoint to recolor via rainbow HSV picker
+            if (hit(mouseX, mouseY, sx + 5, ry + 5, 15, 15)) {
+                openColorPicker("wp-item:" + i, wp.colorHex, null, wp, sx + PICKER_W + 20, ry + 26);
+                return true;
+            }
+
+            int delX = listRight - 34;
+            int togX = delX - 42;
+            if (hit(mouseX, mouseY, delX, ry + 4, 30, 16)) {
                 config.waypoints.remove(i);
                 config.save();
                 return true;
             }
-            if (hit(mouseX, mouseY, togX, ry + 4, 48, 16)) {
+            if (hit(mouseX, mouseY, togX, ry + 4, 38, 16)) {
                 wp.enabled = !wp.enabled;
                 config.save();
                 return true;
@@ -1218,12 +1387,98 @@ public class KriticClickGuiScreen extends Screen {
 
     @Override
     public void onClose() {
+        if (openColorTarget != null) {
+            closeColorPicker(true);
+            return;
+        }
         if (editingModule != null) {
             editingModule = null;
             return;
         }
         registry.saveToConfig(config);
         super.onClose();
+    }
+
+    private boolean isColorSetting(KriticModule.Setting s) {
+        return s != null && s.key != null && s.key.toLowerCase().contains("color");
+    }
+
+    private void openColorPicker(String target, String hex, KriticModule.Setting modSetting, KriticConfig.Waypoint wpItem, int anchorRight, int anchorY) {
+        if (target.equals(justClosedColorTarget)) {
+            justClosedColorTarget = null;
+            return;
+        }
+        if (target.equals(openColorTarget)) {
+            closeColorPicker(true);
+            return;
+        }
+        openColorTarget = target;
+        openColorSetting = modSetting;
+        openColorWaypoint = wpItem;
+        colorPicker.setFromHex(hex);
+
+        int minX = mainX() + 10;
+        int maxX = winX + winW - 12 - PICKER_W;
+        int minY = winY + headerH + 74; // stays strictly below EditBoxes in Waypoints tab
+        int maxY = winY + winH - 12 - PICKER_H;
+        pickerX = Math.max(minX, Math.min(maxX, anchorRight - PICKER_W));
+        pickerY = Math.max(minY, Math.min(maxY, anchorY));
+    }
+
+    private void applyColorFromPicker() {
+        String hex = colorPicker.getHex();
+        if ("theme".equals(openColorTarget)) {
+            config.themeColorHex = hex;
+            wpColorHex = hex;
+        } else if ("wp".equals(openColorTarget)) {
+            wpColorHex = hex;
+        } else if (openColorWaypoint != null) {
+            openColorWaypoint.colorHex = hex;
+        } else if (openColorSetting != null) {
+            openColorSetting.value = hex;
+        }
+    }
+
+    private void saveColorTarget() {
+        if (openColorSetting != null) {
+            registry.saveToConfig(config);
+        } else if ("theme".equals(openColorTarget) || openColorWaypoint != null) {
+            config.save();
+        }
+    }
+
+    private void closeColorPicker(boolean save) {
+        if (openColorTarget == null) return;
+        justClosedColorTarget = openColorTarget;
+        if (save) {
+            saveColorTarget();
+        }
+        colorPicker.stopDrag();
+        openColorTarget = null;
+        openColorSetting = null;
+        openColorWaypoint = null;
+    }
+
+    private void renderColorPickerOverlay(GuiGraphicsExtractor g, double mouseX, double mouseY) {
+        // Subtle drop shadow behind floating picker
+        g.fill(pickerX + 3, pickerY - 13, pickerX + PICKER_W + 4, pickerY + PICKER_H + 4, 0x88000000);
+        // Header strip
+        g.fill(pickerX, pickerY - 16, pickerX + PICKER_W, pickerY, 0xFF18191B);
+        g.fill(pickerX, pickerY - 16, pickerX + PICKER_W, pickerY - 15, 0xFF3E4147);
+        g.fill(pickerX, pickerY - 16, pickerX + 1, pickerY, 0xFF3E4147);
+        g.fill(pickerX + PICKER_W - 1, pickerY - 16, pickerX + PICKER_W, pickerY, 0xFF3E4147);
+
+        String title = "theme".equals(openColorTarget) ? "THEME COLOR"
+                : ("wp".equals(openColorTarget) || openColorWaypoint != null ? "WAYPOINT COLOR" : "MODULE COLOR");
+        g.text(font, title, pickerX + 7, pickerY - 11, TEXT, true);
+
+        boolean xHover = hit(mouseX, mouseY, pickerX + PICKER_W - 18, pickerY - 16, 18, 16);
+        if (xHover) {
+            g.fill(pickerX + PICKER_W - 18, pickerY - 15, pickerX + PICKER_W - 1, pickerY, 0xFFBE2A52);
+        }
+        g.text(font, "×", pickerX + PICKER_W - 11, pickerY - 11, TEXT, false);
+
+        colorPicker.render(g, font, pickerX, pickerY, PICKER_W, PICKER_H);
     }
 
     @Override

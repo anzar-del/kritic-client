@@ -9,22 +9,29 @@ import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.options.OptionsScreen;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Custom Kritic Client home / opening screen modeled cleanly after the sleek dark
- * minimalist client launcher layout — with Kritic logo & name, zero Store button,
- * and zero advertisements. Uses theme accent color from KriticConfig.
+ * Custom Kritic Client home / opening screen featuring the moody dark mountain
+ * watchtower artwork, clean floating Kritic logo (no grey box), configurable
+ * Home Screen scale (titleScale), zero Store button, and zero advertisements.
  */
 public class KriticTitleScreen extends Screen {
+    private static final Identifier HOME_BG =
+            Identifier.fromNamespaceAndPath("kritic", "textures/gui/home_bg.png");
+    private static final int BG_W = 1151;
+    private static final int BG_H = 531;
+
     private static final int TEXT = 0xFFF2F4F7;
-    private static final int MUTED = 0xFF9AA4B2;
-    private static final int BTN_BG = 0xDD111419;
-    private static final int BTN_HOVER = 0xEE1A1F28;
-    private static final int BTN_BORDER = 0x2EFFFFFF;
+    private static final int MUTED = 0xFFB0B8C5;
+    private static final int BTN_BG = 0xC8111419;
+    private static final int BTN_HOVER = 0xE61A202B;
+    private static final int BTN_BORDER = 0x38FFFFFF;
 
     private final KriticConfig config;
     private final ModuleRegistry registry;
@@ -53,6 +60,20 @@ public class KriticTitleScreen extends Screen {
     protected void init() {
         super.init();
         rebuildLayout();
+    }
+
+    private float titleScale() {
+        return Math.max(0.70f, Math.min(1.35f, config.titleScale));
+    }
+
+    private double toScaledX(double rawX) {
+        float cx = this.width / 2f;
+        return cx + (rawX - cx) / titleScale();
+    }
+
+    private double toScaledY(double rawY) {
+        float cy = this.height / 2f;
+        return cy + (rawY - cy) / titleScale();
     }
 
     private void rebuildLayout() {
@@ -110,30 +131,30 @@ public class KriticTitleScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor g, int rawMouseX, int rawMouseY, float partialTick) {
         rebuildLayout();
 
         int accent = config.accentArgb();
-        int accentRgb = config.accentRgb();
 
-        // Deep atmospheric monochrome dark backdrop with soft depth bands
-        g.fill(0, 0, this.width, this.height, 0xFF0A0C0F);
-        int gradSteps = 18;
-        for (int i = 0; i < gradSteps; i++) {
-            int y0 = (i * this.height) / gradSteps;
-            int y1 = ((i + 1) * this.height) / gradSteps;
-            float distMid = Math.abs((i + 0.5f) / gradSteps - 0.48f);
-            int lum = Math.max(0, Math.round((0.55f - distMid) * 34f));
-            g.fill(0, y0, this.width, y1, (0xFF << 24) | ((10 + lum) << 16) | ((12 + lum) << 8) | (16 + lum));
-        }
+        // 1) Full-screen cover-fit dark mountain watchtower background (no stretching!)
+        drawCoverBackground(g);
 
-        // Subtle horizon/vignette atmospheric bars echoing blurred landscape depth
-        g.fill(0, this.height / 2 + 30, this.width, this.height, 0x4405070A);
-        g.fill(0, 0, this.width, 54, 0x44040608);
+        // Soft ambient edge vignette so foreground logo & buttons read crisply
+        g.fill(0, 0, this.width, this.height, 0x3805070B);
+        g.fill(0, 0, this.width, 46, 0x30040608);
+        g.fill(0, this.height - 68, this.width, this.height, 0x4805070B);
 
-        // Very soft top ambient glow tinted with launcher theme accent
-        g.fill(this.width / 2 - 180, 0, this.width / 2 + 180, this.height / 3, (0x12 << 24) | accentRgb);
-        g.fill(this.width / 2 - 110, 0, this.width / 2 + 110, this.height / 4, (0x18 << 24) | accentRgb);
+        // 2) Apply configurable Home Screen scale around screen center
+        double mouseX = toScaledX(rawMouseX);
+        double mouseY = toScaledY(rawMouseY);
+        float scale = titleScale();
+        float cxF = this.width / 2f;
+        float cyF = this.height / 2f;
+
+        g.pose().pushMatrix();
+        g.pose().translate(cxF, cyF);
+        g.pose().scale(scale, scale);
+        g.pose().translate(-cxF, -cyF);
 
         // Top-right player badge pill
         String username = this.minecraft != null && this.minecraft.getUser() != null
@@ -144,12 +165,11 @@ public class KriticTitleScreen extends Screen {
         int iconAreaW = 4 * 32;
         int badgeX = this.width - 20 - iconAreaW - badgeW - 4;
         drawStyledBox(g, badgeX, topY, badgeW, 26, BTN_BG, BTN_BORDER);
-        // Tiny avatar square tinted with theme accent
         g.fill(badgeX + 6, topY + 6, badgeX + 20, topY + 20, 0xFF272B33);
         g.fill(badgeX + 8, topY + 8, badgeX + 18, topY + 18, accent);
         g.fill(badgeX + 10, topY + 11, badgeX + 12, topY + 13, 0xFF0A0C0F);
         g.fill(badgeX + 14, topY + 11, badgeX + 16, topY + 13, 0xFF0A0C0F);
-        g.text(font, username, badgeX + 26, topY + 9, TEXT, false);
+        g.text(font, username, badgeX + 26, topY + 9, TEXT, true);
 
         // Left vertical server quick dock panel
         int dockW = 34;
@@ -158,9 +178,9 @@ public class KriticTitleScreen extends Screen {
         int dockH = DOCK_SERVERS.length * dockItemS + (DOCK_SERVERS.length - 1) * dockGap + 14;
         int dockX = 10;
         int dockY = (this.height - dockH) / 2;
-        drawStyledBox(g, dockX, dockY, dockW, dockH, 0xCC0D1014, 0x24FFFFFF);
+        drawStyledBox(g, dockX, dockY, dockW, dockH, 0xC40D1014, 0x2EFFFFFF);
 
-        // Center Kritic Client emblem & title
+        // Clean floating Kritic Client emblem & title (no boxy rectangle behind it!)
         int cx = this.width / 2;
         int logoY = this.height / 2 - 84;
         drawKriticLogo(g, cx - 56, logoY + 3, accent);
@@ -178,26 +198,24 @@ public class KriticTitleScreen extends Screen {
                 int idx = Integer.parseInt(b.id.substring(5));
                 int[] iconColors = {0xFFF59E0B, 0xFFEF4444, 0xFF06B6D4, 0xFFA855F7, 0xFF22C55E};
                 int ic = iconColors[idx % iconColors.length];
-                drawStyledBox(g, b.x, b.y, b.w, b.h, hover ? 0xFF1F242E : 0xFF15181F, hover ? accent : 0x26FFFFFF);
+                drawStyledBox(g, b.x, b.y, b.w, b.h, hover ? 0xEE1F242E : 0xCC15181F, hover ? accent : 0x2EFFFFFF);
                 g.text(font, b.label, b.x + (b.w - font.width(b.label)) / 2, b.y + 8, ic, true);
-                // Small online green indicator dot
                 g.fill(b.x + b.w - 4, b.y - 1, b.x + b.w + 1, b.y + 4, 0xFF22C55E);
                 if (hover) {
                     hoveredDockName = DOCK_SERVERS[idx][1];
                     hoveredDockY = b.y + 5;
                 }
             } else if ("quit".equals(b.id)) {
-                int bg = hover ? 0xDD4C1D24 : 0xAA261216;
-                int border = hover ? 0xCCF87171 : 0x44EF4444;
+                int bg = hover ? 0xE64C1D24 : 0xB8261216;
+                int border = hover ? 0xCCF87171 : 0x55EF4444;
                 drawStyledBox(g, b.x, b.y, b.w, b.h, bg, border);
-                g.text(font, b.label, b.x + (b.w - font.width(b.label)) / 2, b.y + 9, hover ? 0xFFFCA5A5 : 0xFFE11D48, false);
+                g.text(font, b.label, b.x + (b.w - font.width(b.label)) / 2, b.y + 9, hover ? 0xFFFCA5A5 : 0xFFE11D48, true);
             } else if (b.id.startsWith("top_")) {
-                int bg = "top_quit".equals(b.id) && hover ? 0xDD5C1B22 : (hover ? BTN_HOVER : BTN_BG);
+                int bg = "top_quit".equals(b.id) && hover ? 0xEE5C1B22 : (hover ? BTN_HOVER : BTN_BG);
                 int border = hover ? accent : BTN_BORDER;
                 drawStyledBox(g, b.x, b.y, b.w, b.h, bg, border);
-                g.text(font, b.label, b.x + (b.w - font.width(b.label)) / 2, b.y + 9, hover ? TEXT : MUTED, false);
+                g.text(font, b.label, b.x + (b.w - font.width(b.label)) / 2, b.y + 9, hover ? TEXT : MUTED, true);
             } else {
-                // Main stacked center buttons with crisp white glyph on left of label
                 int bg = hover ? BTN_HOVER : BTN_BG;
                 int border = hover ? accent : BTN_BORDER;
                 drawStyledBox(g, b.x, b.y, b.w, b.h, bg, border);
@@ -205,22 +223,46 @@ public class KriticTitleScreen extends Screen {
                 int totalW = labelW + 14;
                 int startX = b.x + (b.w - totalW) / 2;
                 drawMiniGlyph(g, b.id, startX + 4, b.y + b.h / 2, hover ? accent : TEXT);
-                g.text(font, b.label, startX + 14, b.y + 10, TEXT, false);
+                g.text(font, b.label, startX + 14, b.y + 10, TEXT, true);
             }
         }
 
-        // Dock tooltip pill on hover
         if (hoveredDockName != null) {
             int tw = font.width(hoveredDockName) + 12;
             drawStyledBox(g, dockX + dockW + 8, hoveredDockY - 3, tw, 18, 0xEE111419, 0x44FFFFFF);
-            g.text(font, hoveredDockName, dockX + dockW + 14, hoveredDockY + 2, TEXT, false);
+            g.text(font, hoveredDockName, dockX + dockW + 14, hoveredDockY + 2, TEXT, true);
         }
 
-        // Subtle version footer at bottom center
         String ver = "Kritic Client 26.2 · Fabric";
-        g.text(font, ver, cx - font.width(ver) / 2, this.height - 20, 0xFF6B7280, false);
+        g.text(font, ver, cx - font.width(ver) / 2, this.height - 20, 0xFFCBD5E1, true);
 
-        super.extractRenderState(g, mouseX, mouseY, partialTick);
+        g.pose().popMatrix();
+
+        super.extractRenderState(g, rawMouseX, rawMouseY, partialTick);
+    }
+
+    private void drawCoverBackground(GuiGraphicsExtractor g) {
+        g.fill(0, 0, this.width, this.height, 0xFF0A0D14);
+        if (this.width <= 0 || this.height <= 0) return;
+
+        float screenAspect = this.width / (float) this.height;
+        float imgAspect = BG_W / (float) BG_H;
+        float u = 0f;
+        float v = 0f;
+        int regionW = BG_W;
+        int regionH = BG_H;
+
+        if (screenAspect > imgAspect) {
+            // Screen is wider than image -> crop top/bottom slightly
+            regionH = Math.max(1, Math.round(BG_W / screenAspect));
+            v = (BG_H - regionH) * 0.5f;
+        } else {
+            // Screen is taller than image -> crop sides centered
+            regionW = Math.max(1, Math.round(BG_H * screenAspect));
+            u = (BG_W - regionW) * 0.5f;
+        }
+
+        g.blit(RenderPipelines.GUI_TEXTURED, HOME_BG, 0, 0, u, v, this.width, this.height, regionW, regionH, BG_W, BG_H);
     }
 
     @Override
@@ -228,8 +270,8 @@ public class KriticTitleScreen extends Screen {
         if (event.button() != 0 || this.minecraft == null) {
             return super.mouseClicked(event, doubleClick);
         }
-        double mx = event.x();
-        double my = event.y();
+        double mx = toScaledX(event.x());
+        double my = toScaledY(event.y());
 
         for (ActionRect b : buttons) {
             if (!hit(mx, my, b.x, b.y, b.w, b.h)) continue;
@@ -273,7 +315,7 @@ public class KriticTitleScreen extends Screen {
             }
             default -> {
                 g.fill(cx - 3, cy - 3, cx + 3, cy + 3, col);
-                g.fill(cx - 1, cy - 1, cx + 1, cy + 1, BTN_BG);
+                g.fill(cx - 1, cy - 1, cx + 1, cy + 1, 0xFF111419);
             }
         }
     }
@@ -284,7 +326,6 @@ public class KriticTitleScreen extends Screen {
         g.fill(cx - 7, cy - 6, cx + 7, cy + 6, accent);
         g.fill(cx - 10, cy - 3, cx + 10, cy + 3, accent);
         g.fill(cx - 6, cy - 5, cx + 6, cy + 5, 0xFF0B0E13);
-        // Clean white K emblem
         g.fill(cx - 3, cy - 4, cx - 1, cy + 4, TEXT);
         g.fill(cx - 1, cy - 1, cx + 1, cy + 1, TEXT);
         g.fill(cx + 1, cy - 4, cx + 3, cy - 1, TEXT);

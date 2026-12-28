@@ -4,7 +4,8 @@
   "package": "gg.kritic.client.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "LoadingOverlayMixin"
+    "LoadingOverlayMixin",
+    "LevelRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 0
