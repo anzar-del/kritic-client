@@ -2,7 +2,7 @@ package gg.kritic.client.mixin;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.LoadingOverlay;
 import net.minecraft.server.packs.resources.ReloadInstance;
 import org.spongepowered.asm.mixin.Final;
@@ -30,11 +30,11 @@ public class LoadingOverlayMixin {
     private float currentProgress;
 
     @Inject(
-            method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V",
+            method = "render(Lnet/minecraft/client/gui/GuiGraphics;IIF)V",
             at = @At("TAIL")
     )
     private void kritic$drawCustomLoadingScreen(
-            GuiGraphicsExtractor g,
+            GuiGraphics g,
             int mouseX,
             int mouseY,
             float partialTick,
@@ -70,10 +70,10 @@ public class LoadingOverlayMixin {
 
         Font font = this.minecraft.font;
         String brand = "KRITIC CLIENT";
-        g.text(font, brand, cx - 34, cy - 5, 0xFFF2F4F7, false);
+        g.drawString(font, brand, cx - 34, cy - 5, 0xFFF2F4F7, false);
 
         String sub = Math.round(Math.max(0f, Math.min(1f, this.currentProgress)) * 100f) + "%";
-        g.text(font, sub, cx - font.width(sub) / 2, h - 34, 0xFF6B7685, false);
+        g.drawString(font, sub, cx - font.width(sub) / 2, h - 34, 0xFF6B7685, false);
 
         // Minimal rounded slim progress bar near the bottom
         int barW = Math.min(200, Math.max(120, w / 3));
@@ -90,7 +90,7 @@ public class LoadingOverlayMixin {
         g.fill(barX + 1, barY, barX + Math.max(2, fillW - 1), barY + barH, 0xFF4ADE80);
     }
 
-    private static void drawKriticLogo(GuiGraphicsExtractor g, int cx, int cy) {
+    private static void drawKriticLogo(GuiGraphics g, int cx, int cy) {
         // Sleek geometric diamond crest in emerald + crisp white inner K mark
         g.fill(cx - 1, cy - 10, cx + 1, cy + 10, 0xFF4ADE80);
         g.fill(cx - 3, cy - 8, cx + 3, cy + 8, 0xFF4ADE80);

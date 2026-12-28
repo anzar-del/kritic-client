@@ -3,7 +3,7 @@ package gg.kritic.client.gui;
 import gg.kritic.client.config.KriticConfig;
 import gg.kritic.client.hud.KriticHudOverlay;
 import gg.kritic.client.module.ModuleRegistry;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.PauseScreen;
@@ -18,7 +18,7 @@ import java.util.Locale;
 /**
  * Custom Kritic Client Pause Menu styled cleanly with frosted glass backdrop,
  * Kritic logo header, and zero Store button. Delegates vanilla actions cleanly
- * to the wrapped Minecraft 26.2 PauseScreen widgets.
+ * to the wrapped Minecraft 1.21.11 PauseScreen widgets.
  */
 public class KriticPauseScreen extends Screen {
     private static final int ACCENT = 0xFF4ADE80;
@@ -85,14 +85,14 @@ public class KriticPauseScreen extends Screen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         // Handled once inside extractRenderState to avoid duplicate blur calls in 26.2
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         if (config.guiBlur) {
-            this.extractBlurredBackground(g);
+            this.renderBlurredBackground(g);
         }
 
         int bgAlpha = Math.max(0x33, Math.min(0xCC, Math.round(config.guiOpacity * 170f)));
@@ -104,9 +104,9 @@ public class KriticPauseScreen extends Screen {
         g.fill(cx - 120, logoY - 14, cx + 120, logoY + 26, 0x104ADE80);
 
         drawKriticCrest(g, cx - 50, logoY + 4);
-        g.text(font, "KRITIC CLIENT", cx - 32, logoY, TEXT, false);
-        String ver = "26.2 · Fabric";
-        g.text(font, ver, cx - font.width(ver) / 2, logoY + 13, MUTED, false);
+        g.drawString(font, "KRITIC CLIENT", cx - 32, logoY, TEXT, false);
+        String ver = "1.21.11 · Fabric";
+        g.drawString(font, ver, cx - font.width(ver) / 2, logoY + 13, MUTED, false);
 
         rebuildItems();
 
@@ -131,14 +131,14 @@ public class KriticPauseScreen extends Screen {
             }
 
             drawBox(g, item.x, item.y, item.w, item.h, fill, border);
-            g.text(font, item.label, item.x + (item.w - font.width(item.label)) / 2, item.y + (item.h - font.lineHeight) / 2 + 1, fg, false);
+            g.drawString(font, item.label, item.x + (item.w - font.width(item.label)) / 2, item.y + (item.h - font.lineHeight) / 2 + 1, fg, false);
         }
 
         // Footer hint (zero Store button)
         String hint = "Right Shift: Mod Menu  ·  B: Quick Waypoint";
-        g.text(font, hint, cx - font.width(hint) / 2, this.height - 22, 0xFF6B7685, false);
+        g.drawString(font, hint, cx - font.width(hint) / 2, this.height - 22, 0xFF6B7685, false);
 
-        super.extractRenderState(g, mouseX, mouseY, partialTick);
+        super.render(g, mouseX, mouseY, partialTick);
     }
 
     @Override
@@ -153,18 +153,18 @@ public class KriticPauseScreen extends Screen {
             if (!hit(mx, my, item.x, item.y, item.w, item.h)) continue;
             switch (item.kind) {
                 case "resume" -> onClose();
-                case "mods" -> this.minecraft.gui.setScreen(
+                case "mods" -> this.minecraft.setScreen(
                         new KriticClickGuiScreen(config, registry, hudOverlay, KriticClickGuiScreen.Tab.MODULES));
-                case "hud" -> this.minecraft.gui.setScreen(
+                case "hud" -> this.minecraft.setScreen(
                         new KriticHudEditorScreen(config, registry, hudOverlay, this));
-                case "waypoints" -> this.minecraft.gui.setScreen(
+                case "waypoints" -> this.minecraft.setScreen(
                         new KriticClickGuiScreen(config, registry, hudOverlay, KriticClickGuiScreen.Tab.WAYPOINTS));
                 case "options" -> triggerVanillaButton(event, "options");
                 case "advancements" -> triggerVanillaButton(event, "advancements");
                 case "stats" -> triggerVanillaButton(event, "statistics");
                 case "quit" -> {
                     if (!triggerVanillaButton(event, "quit") && !triggerVanillaButton(event, "disconnect")) {
-                        this.minecraft.gui.setScreen(vanillaPause);
+                        this.minecraft.setScreen(vanillaPause);
                     }
                 }
             }
@@ -186,7 +186,7 @@ public class KriticPauseScreen extends Screen {
         return false;
     }
 
-    private void drawKriticCrest(GuiGraphicsExtractor g, int cx, int cy) {
+    private void drawKriticCrest(GuiGraphics g, int cx, int cy) {
         g.fill(cx - 1, cy - 8, cx + 1, cy + 8, ACCENT);
         g.fill(cx - 3, cy - 6, cx + 3, cy + 6, ACCENT);
         g.fill(cx - 6, cy - 3, cx + 6, cy + 3, ACCENT);
@@ -197,7 +197,7 @@ public class KriticPauseScreen extends Screen {
         g.fill(cx + 1, cy + 1, cx + 2, cy + 3, TEXT);
     }
 
-    private void drawBox(GuiGraphicsExtractor g, int x, int y, int w, int h, int bg, int border) {
+    private void drawBox(GuiGraphics g, int x, int y, int w, int h, int bg, int border) {
         g.fill(x + 1, y, x + w - 1, y + h, bg);
         g.fill(x, y + 1, x + 1, y + h - 1, bg);
         g.fill(x + w - 1, y + 1, x + w, y + h - 1, bg);

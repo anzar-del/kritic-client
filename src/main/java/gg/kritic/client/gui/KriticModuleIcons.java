@@ -1,7 +1,7 @@
 package gg.kritic.client.gui;
 
 import gg.kritic.client.module.KriticModule;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 
 /**
  * Unique pixel-art vector icons ("pfp") for every Kritic Client module.
@@ -9,7 +9,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 public final class KriticModuleIcons {
     private KriticModuleIcons() {}
 
-    public static void drawIcon(GuiGraphicsExtractor g, KriticModule mod, int cx, int cy) {
+    public static void drawIcon(GuiGraphics g, KriticModule mod, int cx, int cy) {
         int col = mod.enabled ? 0xFF4ADE80 : 0xFF7B8796;
         int dim = mod.enabled ? 0x444ADE80 : 0x229AA4B2;
         int bg = mod.enabled ? 0xFF14241B : 0xFF1D222B;

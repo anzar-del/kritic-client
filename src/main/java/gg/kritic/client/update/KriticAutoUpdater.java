@@ -32,9 +32,9 @@ public final class KriticAutoUpdater {
     private static final String REPO_OWNER = "anzar-del";
     private static final String REPO_NAME = "kritic-client";
     private static final String MANIFEST_URL =
-            "https://github.com/" + REPO_OWNER + "/" + REPO_NAME + "/releases/download/latest/version.json";
+            "https://github.com/" + REPO_OWNER + "/" + REPO_NAME + "/releases/download/latest-1.21.11/version.json";
     private static final String JAR_BASE_URL =
-            "https://github.com/" + REPO_OWNER + "/" + REPO_NAME + "/releases/download/latest/";
+            "https://github.com/" + REPO_OWNER + "/" + REPO_NAME + "/releases/download/latest-1.21.11/";
 
     private static final Pattern SAFE_JAR_NAME = Pattern.compile("^kritic-client-[a-zA-Z0-9._+-]+\\.jar$");
     private static final Pattern SAFE_SHA256 = Pattern.compile("^[a-fA-F0-9]{64}$");
@@ -111,7 +111,7 @@ public final class KriticAutoUpdater {
 
         HttpResponse<String> manifestResp = client.send(manifestReq, HttpResponse.BodyHandlers.ofString());
         if (manifestResp.statusCode() != 200) {
-            status = "Up to date (no release)";
+            status = "No release (HTTP " + manifestResp.statusCode() + ")";
             return;
         }
 
@@ -130,24 +130,43 @@ public final class KriticAutoUpdater {
             return;
         }
 
-        URI downloadUri = URI.create(JAR_BASE_URL + jarName);
-        if (!isAllowedDownloadUri(downloadUri)) {
-            status = "Blocked unsafe URL";
-            return;
-        }
+        // GitHub Releases automatically replaces '+' with '.' in uploaded asset filenames.
+        // Try the exact manifest name first, then safe fallback names if GitHub renamed it.
+        String dotName = jarName.replace('+', '.');
+        String dashName = jarName.replace('+', '-');
+        String[] candidates = dotName.equals(jarName)
+                ? new String[]{jarName, "kritic-client-1.21.11-latest.jar"}
+                : new String[]{jarName, dotName, dashName, "kritic-client-1.21.11-latest.jar"};
 
         status = "Downloading update...";
 
-        HttpRequest jarReq = HttpRequest.newBuilder()
-                .uri(downloadUri)
-                .timeout(Duration.ofSeconds(30))
-                .header("User-Agent", "KriticClient-Updater")
-                .GET()
-                .build();
+        HttpResponse<byte[]> jarResp = null;
+        String resolvedJarName = jarName;
+        int lastStatus = 0;
 
-        HttpResponse<byte[]> jarResp = client.send(jarReq, HttpResponse.BodyHandlers.ofByteArray());
-        if (jarResp.statusCode() != 200) {
-            status = "Download failed";
+        for (String candidate : candidates) {
+            URI downloadUri = URI.create(JAR_BASE_URL + candidate);
+            if (!isAllowedDownloadUri(downloadUri)) {
+                continue;
+            }
+            HttpRequest jarReq = HttpRequest.newBuilder()
+                    .uri(downloadUri)
+                    .timeout(Duration.ofSeconds(30))
+                    .header("User-Agent", "KriticClient-Updater")
+                    .GET()
+                    .build();
+
+            HttpResponse<byte[]> attempt = client.send(jarReq, HttpResponse.BodyHandlers.ofByteArray());
+            lastStatus = attempt.statusCode();
+            if (lastStatus == 200) {
+                jarResp = attempt;
+                resolvedJarName = candidate;
+                break;
+            }
+        }
+
+        if (jarResp == null) {
+            status = "Download failed (HTTP " + lastStatus + ")";
             return;
         }
 
@@ -170,20 +189,21 @@ public final class KriticAutoUpdater {
 
         // Keep destination strictly inside the mods folder
         Path modsDir = currentJar.getParent().toAbsolutePath().normalize();
-        Path targetJar = modsDir.resolve(jarName).toAbsolutePath().normalize();
+        Path targetJar = modsDir.resolve(resolvedJarName).toAbsolutePath().normalize();
         if (!targetJar.startsWith(modsDir)) {
             status = "Invalid target path";
             return;
         }
 
-        registerSwapOnExit(pendingJar, currentJar.toAbsolutePath().normalize(), targetJar);
+        Path logFile = updateDir.resolve("updater.log").toAbsolutePath().normalize();
+        registerSwapOnExit(pendingJar, currentJar.toAbsolutePath().normalize(), targetJar, logFile);
 
-        pendingVersionLabel = buildNum.isEmpty() ? jarName : "build #" + buildNum;
+        pendingVersionLabel = buildNum.isEmpty() ? resolvedJarName : "build #" + buildNum;
         status = "Ready! Restart to apply";
         updateReadyToNotify = true;
     }
 
-    private static void registerSwapOnExit(Path pendingJar, Path oldJar, Path targetJar) {
+    private static void registerSwapOnExit(Path pendingJar, Path oldJar, Path targetJar, Path logFile) {
         if (!HOOK_REGISTERED.compareAndSet(false, true)) {
             return;
         }
@@ -193,23 +213,40 @@ public final class KriticAutoUpdater {
             if (os.contains("win")) {
                 try {
                     long pid = ProcessHandle.current().pid();
-                    // Pass paths via environment variables (no untrusted string interpolation)
+                    // Pass all paths via environment variables (no untrusted string interpolation).
+                    // Retry up to 40 times (20s) so launcher/AV file locks on the old JAR clear reliably.
+                    String script =
+                            "Wait-Process -Id $env:KRITIC_PID -ErrorAction SilentlyContinue; "
+                                    + "$ok = $false; "
+                                    + "for ($i = 0; $i -lt 40; $i++) { "
+                                    + "  Start-Sleep -Milliseconds 500; "
+                                    + "  try { "
+                                    + "    Copy-Item -LiteralPath $env:KRITIC_SRC -Destination $env:KRITIC_DST -Force -ErrorAction Stop; "
+                                    + "    Remove-Item -LiteralPath $env:KRITIC_SRC -Force -ErrorAction SilentlyContinue; "
+                                    + "    if ($env:KRITIC_OLD -ne $env:KRITIC_DST -and (Test-Path -LiteralPath $env:KRITIC_OLD)) { "
+                                    + "      Remove-Item -LiteralPath $env:KRITIC_OLD -Force -ErrorAction SilentlyContinue "
+                                    + "    } "
+                                    + "    'Updated OK -> ' + $env:KRITIC_DST | Out-File -FilePath $env:KRITIC_LOG -Encoding utf8 -Append; "
+                                    + "    $ok = $true; break "
+                                    + "  } catch { "
+                                    + "    ('Retry ' + $i + ': ' + $_.Exception.Message) | Out-File -FilePath $env:KRITIC_LOG -Encoding utf8 -Append "
+                                    + "  } "
+                                    + "} "
+                                    + "if (-not $ok) { 'Update failed after retries' | Out-File -FilePath $env:KRITIC_LOG -Encoding utf8 -Append }";
                     ProcessBuilder pb = new ProcessBuilder(
                             "powershell.exe",
                             "-NoProfile",
+                            "-NonInteractive",
                             "-WindowStyle",
                             "Hidden",
                             "-Command",
-                            "Wait-Process -Id $env:KRITIC_PID -ErrorAction SilentlyContinue; "
-                                    + "Start-Sleep -Milliseconds 400; "
-                                    + "Move-Item -LiteralPath $env:KRITIC_SRC -Destination $env:KRITIC_DST -Force; "
-                                    + "if ($env:KRITIC_OLD -ne $env:KRITIC_DST -and (Test-Path -LiteralPath $env:KRITIC_OLD)) { "
-                                    + "Remove-Item -LiteralPath $env:KRITIC_OLD -Force -ErrorAction SilentlyContinue }"
+                            script
                     );
                     pb.environment().put("KRITIC_PID", String.valueOf(pid));
                     pb.environment().put("KRITIC_SRC", pendingJar.toString());
                     pb.environment().put("KRITIC_DST", targetJar.toString());
                     pb.environment().put("KRITIC_OLD", oldJar.toString());
+                    pb.environment().put("KRITIC_LOG", logFile.toString());
                     pb.start();
                 } catch (IOException ignored) {
                 }

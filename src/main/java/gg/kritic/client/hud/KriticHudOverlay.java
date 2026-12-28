@@ -7,7 +7,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.core.BlockPos;
@@ -179,7 +179,7 @@ public class KriticHudOverlay implements HudElement {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
+    public void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
         long nowNanos = System.nanoTime();
         double dtMs = (nowNanos - lastFrameNanos) / 1_000_000.0;
         lastFrameNanos = nowNanos;
@@ -196,7 +196,7 @@ public class KriticHudOverlay implements HudElement {
             return;
         }
         // Hide live duplicate draw while KriticHudEditorScreen is rendering its interactive copy
-        if (mc.gui.screen() instanceof gg.kritic.client.gui.KriticHudEditorScreen) {
+        if (mc.screen instanceof gg.kritic.client.gui.KriticHudEditorScreen) {
             return;
         }
 
@@ -210,7 +210,7 @@ public class KriticHudOverlay implements HudElement {
         double fov = mc.options.fov().get();
 
         // 0) Lightweight velocity-reactive Motion Blur overlay (Sodium & Iris safe)
-        if (registry.isEnabled("motion-blur") && mc.gui.screen() == null) {
+        if (registry.isEnabled("motion-blur") && mc.screen == null) {
             renderMotionBlur(graphics, mc, screenWidth, screenHeight, camYaw, camPitch);
         } else {
             smoothVelYaw *= 0.7f;
@@ -245,7 +245,7 @@ public class KriticHudOverlay implements HudElement {
      * Works safely alongside Sodium and Iris without custom shader crashes.
      */
     private void renderMotionBlur(
-            GuiGraphicsExtractor g,
+            GuiGraphics g,
             Minecraft mc,
             int screenW,
             int screenH,
@@ -347,7 +347,7 @@ public class KriticHudOverlay implements HudElement {
         }
     }
 
-    public void renderForEditor(GuiGraphicsExtractor graphics, int screenWidth, int screenHeight) {
+    public void renderForEditor(GuiGraphics graphics, int screenWidth, int screenHeight) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) {
             return;
@@ -356,7 +356,7 @@ public class KriticHudOverlay implements HudElement {
     }
 
     private void renderAllModules(
-            GuiGraphicsExtractor graphics,
+            GuiGraphics graphics,
             Minecraft mc,
             int screenWidth,
             int screenHeight,
@@ -380,8 +380,8 @@ public class KriticHudOverlay implements HudElement {
             graphics.pose().translate(box.x, box.y);
             graphics.pose().scale(box.scale, box.scale);
             graphics.fill(0, 0, (int) bw, (int) bh, BG_COLOR);
-            graphics.text(font, num, 5, 3, ACCENT_COLOR, false);
-            graphics.text(font, suffix, 5 + font.width(num), 3, TEXT_COLOR, false);
+            graphics.drawString(font, num, 5, 3, ACCENT_COLOR, false);
+            graphics.drawString(font, suffix, 5 + font.width(num), 3, TEXT_COLOR, false);
             graphics.pose().popMatrix();
         }
 
@@ -501,7 +501,7 @@ public class KriticHudOverlay implements HudElement {
 
         // 4. Day Counter
         if (registry.isEnabled("day-counter")) {
-            long day = mc.level != null ? (Math.max(0L, mc.level.getOverworldClockTime()) / 24000L + 1L) : 1L;
+            long day = mc.level != null ? (Math.max(0L, mc.level.getDayTime()) / 24000L + 1L) : 1L;
             drawSimpleTextBox(graphics, font, ID_DAY, "Day", 0.015f, 0.73f, "Day " + day, WARN_COLOR, screenWidth, screenHeight);
         }
 
@@ -624,7 +624,7 @@ public class KriticHudOverlay implements HudElement {
     }
 
     private void drawSimpleTextBox(
-            GuiGraphicsExtractor graphics,
+            GuiGraphics graphics,
             Font font,
             String id,
             String label,
@@ -642,11 +642,11 @@ public class KriticHudOverlay implements HudElement {
         graphics.pose().translate(box.x, box.y);
         graphics.pose().scale(box.scale, box.scale);
         graphics.fill(0, 0, (int) bw, (int) bh, BG_COLOR);
-        graphics.text(font, text, 5, 3, color, false);
+        graphics.drawString(font, text, 5, 3, color, false);
         graphics.pose().popMatrix();
     }
 
-    private void renderDirectionCompass(GuiGraphicsExtractor graphics, Font font, float yawDeg, int screenWidth, int screenHeight) {
+    private void renderDirectionCompass(GuiGraphics graphics, Font font, float yawDeg, int screenWidth, int screenHeight) {
         KriticModule mod = registry.get("direction-hud");
         boolean showDeg = mod == null || mod.getBool("showDegrees", true);
 
@@ -671,7 +671,7 @@ public class KriticHudOverlay implements HudElement {
                 int x = iw / 2 + Math.round((diff / 85f) * (iw / 2f - 10));
                 String lbl = dirs[i];
                 int col = lbl.equals("N") ? ACCENT_COLOR : (lbl.length() == 1 ? TEXT_COLOR : MUTED_COLOR);
-                graphics.text(font, lbl, x - font.width(lbl) / 2, 3, col, false);
+                graphics.drawString(font, lbl, x - font.width(lbl) / 2, 3, col, false);
             }
         }
 
@@ -679,13 +679,13 @@ public class KriticHudOverlay implements HudElement {
 
         if (showDeg) {
             String degText = Math.round(normalized) + "°";
-            graphics.text(font, degText, iw / 2 - font.width(degText) / 2, 17, MUTED_COLOR, false);
+            graphics.drawString(font, degText, iw / 2 - font.width(degText) / 2, 17, MUTED_COLOR, false);
         }
         graphics.pose().popMatrix();
     }
 
     private void renderPotionEffects(
-            GuiGraphicsExtractor graphics,
+            GuiGraphics graphics,
             Font font,
             Minecraft mc,
             int screenWidth,
@@ -735,14 +735,14 @@ public class KriticHudOverlay implements HudElement {
             String txt = lines.get(i);
             int w = font.width(txt) + 10;
             graphics.fill(0, y, w, y + 14, BG_COLOR);
-            graphics.text(font, txt, 5, y + 3, colors.get(i), false);
+            graphics.drawString(font, txt, 5, y + 3, colors.get(i), false);
             y += 15;
         }
         graphics.pose().popMatrix();
     }
 
     private void renderKeystrokes(
-            GuiGraphicsExtractor graphics,
+            GuiGraphics graphics,
             Font font,
             Minecraft mc,
             int screenWidth,
@@ -774,7 +774,7 @@ public class KriticHudOverlay implements HudElement {
     }
 
     private void renderArmorStatus(
-            GuiGraphicsExtractor graphics,
+            GuiGraphics graphics,
             Font font,
             Minecraft mc,
             int screenWidth,
@@ -832,8 +832,8 @@ public class KriticHudOverlay implements HudElement {
                 String text = showPct ? Math.round(ratio * 100f) + "%" : cur[i] + " / " + max[i];
                 drawRoundedBorderBox(graphics, 0, y, (int) panelW, cardH, BG_COLOR, 0x2EFFFFFF);
                 graphics.fill(5, y + 3, 21, y + 19, 0x335EEAD4);
-                graphics.text(font, labels[i].substring(0, 1), 10, y + 7, TEAL_COLOR, false);
-                graphics.text(font, text, 26, y + (showBar ? 3 : 7), col, false);
+                graphics.drawString(font, labels[i].substring(0, 1), 10, y + 7, TEAL_COLOR, false);
+                graphics.drawString(font, text, 26, y + (showBar ? 3 : 7), col, false);
                 if (showBar) {
                     graphics.fill(26, y + 15, 26 + maxTextW, y + 17, 0x33FFFFFF);
                     graphics.fill(26, y + 15, 26 + Math.round(maxTextW * ratio), y + 17, col);
@@ -850,8 +850,8 @@ public class KriticHudOverlay implements HudElement {
 
                 String text = showPct ? Math.round(ratio * 100f) + "%" : rem + " / " + max;
                 drawRoundedBorderBox(graphics, 0, y, (int) panelW, cardH, BG_COLOR, 0x2EFFFFFF);
-                graphics.item(stack, 5, y + 3);
-                graphics.text(font, text, 26, y + (showBar ? 3 : 7), valColor, false);
+                graphics.renderItem(stack, 5, y + 3);
+                graphics.drawString(font, text, 26, y + (showBar ? 3 : 7), valColor, false);
 
                 if (showBar) {
                     graphics.fill(26, y + 15, 26 + maxTextW, y + 17, 0x33FFFFFF);
@@ -865,7 +865,7 @@ public class KriticHudOverlay implements HudElement {
     }
 
     private void renderWorldWaypoints(
-            GuiGraphicsExtractor graphics,
+            GuiGraphics graphics,
             Font font,
             Minecraft mc,
             Vec3 camPos,
@@ -922,11 +922,11 @@ public class KriticHudOverlay implements HudElement {
 
             int tx = drawX + padX;
             int ty = drawY + 4;
-            graphics.text(font, nameText, tx, ty, accentArgb, false);
+            graphics.drawString(font, nameText, tx, ty, accentArgb, false);
             tx += font.width(nameText);
-            graphics.text(font, sep, tx, ty, 0xFFCBD5E1, false);
+            graphics.drawString(font, sep, tx, ty, 0xFFCBD5E1, false);
             tx += font.width(sep);
-            graphics.text(font, distText, tx, ty, TEXT_COLOR, false);
+            graphics.drawString(font, distText, tx, ty, TEXT_COLOR, false);
 
             if (showPin) {
                 int pinX = drawX + boxW / 2;
@@ -937,7 +937,7 @@ public class KriticHudOverlay implements HudElement {
     }
 
     private void renderTntTimers(
-            GuiGraphicsExtractor graphics,
+            GuiGraphics graphics,
             Font font,
             Minecraft mc,
             Vec3 camPos,
@@ -975,11 +975,11 @@ public class KriticHudOverlay implements HudElement {
             int x = Math.round(proj.screenX - w / 2f);
             int y = Math.round(proj.screenY - 14);
             drawRoundedBorderBox(graphics, x, y, w, 13, BG_COLOR, (color & 0x00FFFFFF) | 0x99000000);
-            graphics.text(font, label, x + 4, y + 3, color, false);
+            graphics.drawString(font, label, x + 4, y + 3, color, false);
         }
     }
 
-    private void renderCustomCrosshair(GuiGraphicsExtractor graphics, int cx, int cy) {
+    private void renderCustomCrosshair(GuiGraphics graphics, int cx, int cy) {
         KriticModule mod = registry.get("crosshair-editor");
         int gap = mod != null ? mod.getInt("gap", 2) : 2;
         int len = mod != null ? mod.getInt("length", 4) : 4;
@@ -996,14 +996,14 @@ public class KriticHudOverlay implements HudElement {
         }
     }
 
-    private void drawKeyCap(GuiGraphicsExtractor graphics, Font font, String label, int x, int y, int size, boolean pressed) {
+    private void drawKeyCap(GuiGraphics graphics, Font font, String label, int x, int y, int size, boolean pressed) {
         graphics.fill(x, y, x + size, y + size, pressed ? ACCENT_COLOR : BG_COLOR);
         int textX = x + (size - font.width(label)) / 2;
         int textY = y + (size - font.lineHeight) / 2 + 1;
-        graphics.text(font, label, textX, textY, pressed ? 0xFF07120A : TEXT_COLOR, false);
+        graphics.drawString(font, label, textX, textY, pressed ? 0xFF07120A : TEXT_COLOR, false);
     }
 
-    private void drawRoundedBorderBox(GuiGraphicsExtractor g, int x, int y, int w, int h, int bg, int border) {
+    private void drawRoundedBorderBox(GuiGraphics g, int x, int y, int w, int h, int bg, int border) {
         g.fill(x + 1, y, x + w - 1, y + h, bg);
         g.fill(x, y + 1, x + 1, y + h - 1, bg);
         g.fill(x + w - 1, y + 1, x + w, y + h - 1, bg);
@@ -1013,7 +1013,7 @@ public class KriticHudOverlay implements HudElement {
         g.fill(x + w - 1, y + 1, x + w, y + h - 1, border);
     }
 
-    private void drawDiamondPin(GuiGraphicsExtractor g, int cx, int cy, int color) {
+    private void drawDiamondPin(GuiGraphics g, int cx, int cy, int color) {
         g.fill(cx, cy - 3, cx + 1, cy + 4, color);
         g.fill(cx - 1, cy - 2, cx + 2, cy + 3, color);
         g.fill(cx - 2, cy - 1, cx + 3, cy + 2, color);
