@@ -83,15 +83,17 @@ public class KriticTitleScreen extends Screen {
 
         // Center stacked main buttons (clean dark minimalist stack — no Store!)
         int bw = 196;
-        int bh = 26;
-        int gap = 6;
-        int startY = cy - 60;
+        int bh = 24;
+        int gap = 5;
+        int startY = cy - 72;
 
         buttons.add(new ActionRect("singleplayer", "Singleplayer", cx - bw / 2, startY, bw, bh));
         startY += bh + gap;
         buttons.add(new ActionRect("multiplayer", "Multiplayer", cx - bw / 2, startY, bw, bh));
         startY += bh + gap;
         buttons.add(new ActionRect("mods", "Kritic Mods", cx - bw / 2, startY, bw, bh));
+        startY += bh + gap;
+        buttons.add(new ActionRect("installed", "Installed Mods", cx - bw / 2, startY, bw, bh));
         startY += bh + gap;
         buttons.add(new ActionRect("chat", "Chat With Friends", cx - bw / 2, startY, bw, bh));
         startY += bh + gap;
@@ -184,7 +186,7 @@ public class KriticTitleScreen extends Screen {
 
         // Clean floating Kritic Client emblem & title (no boxy rectangle behind it!)
         int cx = this.width / 2;
-        int logoY = this.height / 2 - 96;
+        int logoY = this.height / 2 - 104;
         drawKriticLogo(g, cx - 56, logoY + 3, accent);
         g.text(font, "KRITIC", cx - 34, logoY - 1, TEXT, true);
         g.text(font, "CLIENT", cx - 34 + font.width("KRITIC "), logoY - 1, MUTED, true);
@@ -225,7 +227,7 @@ public class KriticTitleScreen extends Screen {
                 int totalW = labelW + 14;
                 int startX = b.x + (b.w - totalW) / 2;
                 drawMiniGlyph(g, b.id, startX + 4, b.y + b.h / 2, hover ? accent : TEXT);
-                g.text(font, b.label, startX + 14, b.y + 10, TEXT, true);
+                g.text(font, b.label, startX + 14, b.y + (b.h - font.lineHeight) / 2 + 1, TEXT, true);
             }
         }
 
@@ -286,6 +288,8 @@ public class KriticTitleScreen extends Screen {
                 case "multiplayer" -> this.minecraft.gui.setScreen(new JoinMultiplayerScreen(this));
                 case "mods", "top_mods" -> this.minecraft.gui.setScreen(
                         new KriticClickGuiScreen(config, registry, hudOverlay, KriticClickGuiScreen.Tab.MODULES));
+                case "installed" -> this.minecraft.gui.setScreen(
+                        new KriticInstalledModsScreen(config, registry, hudOverlay, this));
                 case "chat" -> this.minecraft.gui.setScreen(new KriticChatScreen(config, this));
                 case "top_settings" -> this.minecraft.gui.setScreen(
                         new KriticClickGuiScreen(config, registry, hudOverlay, KriticClickGuiScreen.Tab.SETTINGS));
@@ -310,7 +314,7 @@ public class KriticTitleScreen extends Screen {
                 g.fill(cx - 5, cy + 1, cx, cy + 4, col);
                 g.fill(cx, cy + 1, cx + 5, cy + 4, col);
             }
-            case "mods" -> {
+            case "mods", "installed" -> {
                 g.fill(cx - 4, cy - 4, cx - 1, cy - 1, col);
                 g.fill(cx + 1, cy - 4, cx + 4, cy - 1, col);
                 g.fill(cx - 4, cy + 1, cx - 1, cy + 4, col);

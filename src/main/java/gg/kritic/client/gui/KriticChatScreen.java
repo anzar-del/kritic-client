@@ -235,7 +235,7 @@ public class KriticChatScreen extends Screen {
             String label = "#" + ch;
             int w = font.width(label) + 14;
             drawBox(g, x, winY + 38, w, 14, active ? 0xFF5FA8B8 : 0xFF323C4C, active ? 0xFFFFFFFF : 0xFF475569);
-            g.text(font, label, x + 7, winY + 41, active ? 0xFF0E1722 : TEXT, active);
+            g.text(font, label, x + 7, winY + 41, active ? 0xFF0E1722 : TEXT, false);
             x += w + 5;
         }
     }
@@ -254,7 +254,7 @@ public class KriticChatScreen extends Screen {
         int nw = font.width(newTxt) + 12;
         boolean creating = activeGroupId.isEmpty();
         drawBox(g, x, winY + 38, nw, 14, creating ? 0xFF5FA8B8 : 0xFF323C4C, creating ? 0xFFFFFFFF : 0xFF475569);
-        g.text(font, newTxt, x + 6, winY + 41, creating ? 0xFF0E1722 : TEXT, true);
+        g.text(font, newTxt, x + 6, winY + 41, creating ? 0xFF0E1722 : TEXT, false);
         x += nw + 5;
         for (GroupInfo grp : KriticSocialClient.getGroups()) {
             if (x > winX + winW - 150) break;
@@ -262,7 +262,7 @@ public class KriticChatScreen extends Screen {
             String label = font.plainSubstrByWidth(grp.name(), 68);
             int w = font.width(label) + 12;
             drawBox(g, x, winY + 38, w, 14, active ? 0xFF5FA8B8 : 0xFF323C4C, active ? 0xFFFFFFFF : 0xFF475569);
-            g.text(font, label, x + 6, winY + 41, active ? 0xFF0E1722 : TEXT, active);
+            g.text(font, label, x + 6, winY + 41, active ? 0xFF0E1722 : TEXT, false);
             x += w + 4;
         }
     }

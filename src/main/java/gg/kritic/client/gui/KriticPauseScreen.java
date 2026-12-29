@@ -68,12 +68,16 @@ public class KriticPauseScreen extends Screen {
         items.add(new PauseItem("Edit HUD", "hud", false, cx - btnW / 2 + halfW + 8, startY, halfW, h));
         startY += h + gap;
 
-        items.add(new PauseItem("Waypoints", "waypoints", false, cx - btnW / 2, startY, halfW, h));
-        items.add(new PauseItem("Options...", "options", false, cx - btnW / 2 + halfW + 8, startY, halfW, h));
+        items.add(new PauseItem("Installed Mods", "installed", false, cx - btnW / 2, startY, halfW, h));
+        items.add(new PauseItem("Waypoints", "waypoints", false, cx - btnW / 2 + halfW + 8, startY, halfW, h));
         startY += h + gap;
 
-        items.add(new PauseItem("Advancements", "advancements", false, cx - btnW / 2, startY, halfW, h));
-        items.add(new PauseItem("Statistics", "stats", false, cx - btnW / 2 + halfW + 8, startY, halfW, h));
+        items.add(new PauseItem("Options...", "options", false, cx - btnW / 2, startY, halfW, h));
+        items.add(new PauseItem("Advancements", "advancements", false, cx - btnW / 2 + halfW + 8, startY, halfW, h));
+        startY += h + gap;
+
+        items.add(new PauseItem("Statistics", "stats", false, cx - btnW / 2, startY, halfW, h));
+        items.add(new PauseItem("Chat", "chat", false, cx - btnW / 2 + halfW + 8, startY, halfW, h));
         startY += h + gap + 4;
 
         boolean singleplayer = this.minecraft != null && this.minecraft.isLocalServer();
@@ -154,8 +158,12 @@ public class KriticPauseScreen extends Screen {
                         new KriticClickGuiScreen(config, registry, hudOverlay, KriticClickGuiScreen.Tab.MODULES));
                 case "hud" -> this.minecraft.gui.setScreen(
                         new KriticHudEditorScreen(config, registry, hudOverlay, this));
+                case "installed" -> this.minecraft.gui.setScreen(
+                        new KriticInstalledModsScreen(config, registry, hudOverlay, this));
                 case "waypoints" -> this.minecraft.gui.setScreen(
                         new KriticClickGuiScreen(config, registry, hudOverlay, KriticClickGuiScreen.Tab.WAYPOINTS));
+                case "chat" -> this.minecraft.gui.setScreen(
+                        new KriticChatScreen(config, this));
                 case "options" -> triggerVanillaButton(event, "options");
                 case "advancements" -> triggerVanillaButton(event, "advancements");
                 case "stats" -> triggerVanillaButton(event, "statistics");

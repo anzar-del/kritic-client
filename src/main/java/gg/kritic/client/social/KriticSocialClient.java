@@ -220,9 +220,10 @@ public final class KriticSocialClient {
                     connectionStatus = "Online · " + allUsers.stream().filter(ChatUser::online).count() + " active";
                 } else {
                     connected = false;
-                    connectionStatus = stateResp.statusCode() == 404
-                            ? "Publish app to activate chat (404)"
-                            : "Chat auth/HTTP " + stateResp.statusCode();
+                    boolean htmlAuth = stateResp.statusCode() == 200 || stateResp.statusCode() == 302;
+                    connectionStatus = (stateResp.statusCode() == 404 || htmlAuth)
+                            ? "Click Publish in AI Studio to go live"
+                            : "Chat offline (HTTP " + stateResp.statusCode() + ")";
                     return;
                 }
 
