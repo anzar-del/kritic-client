@@ -49,7 +49,7 @@ public class KriticConfig {
     public boolean shortsHudPinned = false;
     public float shortsX = 0.02f;
     public float shortsY = 0.14f;
-    public int shortsW = 180;
+    public int shortsW = 216;
     public int shortsH = 320;
 
     public Map<String, HudPosition> hudLayout = new LinkedHashMap<>();
@@ -249,7 +249,7 @@ public class KriticConfig {
                     if (loaded.shortsH < 160 || loaded.shortsH > 1280) {
                         loaded.shortsH = 320;
                     }
-                    loaded.shortsW = Math.max(90, Math.round(loaded.shortsH * 9f / 16f));
+                    loaded.shortsW = Math.max(108, Math.round(loaded.shortsH * 432f / 640f));
                     for (Waypoint wp : loaded.waypoints) {
                         if (wp != null && (wp.serverId == null || wp.serverId.isBlank())) {
                             wp.serverId = "global";

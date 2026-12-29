@@ -260,16 +260,16 @@ public class KriticDoomscrollScreen extends Screen {
             int dx = (int) mx - resizeStartX;
             int dy = (int) my - resizeStartY;
 
-            // Compute desired height while ALWAYS preserving exact 9:16 portrait ratio
+            // Compute desired height while keeping exact 9:16 video + side button rail ratio
             int desiredH = origH;
             if (resizingBottom && !resizingTop) {
                 desiredH = origH + dy;
             } else if (resizingTop && !resizingBottom) {
                 desiredH = origH - dy;
             } else if (resizingRight) {
-                desiredH = Math.round((origW + dx) * 16f / 9f);
+                desiredH = Math.round((origW + dx) * KriticShortsBrowser.FRAME_H_OVER_W);
             } else if (resizingLeft) {
-                desiredH = Math.round((origW - dx) * 16f / 9f);
+                desiredH = Math.round((origW - dx) * KriticShortsBrowser.FRAME_H_OVER_W);
             }
 
             int maxAvailW = resizingLeft ? (origX + origW) : (this.width - origX);
