@@ -49,8 +49,8 @@ public class KriticConfig {
     public boolean shortsHudPinned = false;
     public float shortsX = 0.02f;
     public float shortsY = 0.14f;
-    public int shortsW = 200;
-    public int shortsH = 356;
+    public int shortsW = 180;
+    public int shortsH = 320;
 
     public Map<String, HudPosition> hudLayout = new LinkedHashMap<>();
     public Map<String, ModuleState> modules = new LinkedHashMap<>();
@@ -246,12 +246,10 @@ public class KriticConfig {
                     if (Float.isNaN(loaded.shortsY) || loaded.shortsY < 0f || loaded.shortsY > 0.95f) {
                         loaded.shortsY = 0.14f;
                     }
-                    if (loaded.shortsW < 120 || loaded.shortsW > 1280) {
-                        loaded.shortsW = 200;
+                    if (loaded.shortsH < 160 || loaded.shortsH > 1280) {
+                        loaded.shortsH = 320;
                     }
-                    if (loaded.shortsH < 180 || loaded.shortsH > 1280) {
-                        loaded.shortsH = 356;
-                    }
+                    loaded.shortsW = Math.max(90, Math.round(loaded.shortsH * 9f / 16f));
                     for (Waypoint wp : loaded.waypoints) {
                         if (wp != null && (wp.serverId == null || wp.serverId.isBlank())) {
                             wp.serverId = "global";

@@ -364,10 +364,11 @@ public class KriticHudOverlay implements HudElement {
         // 4) Draggable / resizable HUD modules
         renderAllModules(graphics, mc, screenWidth, screenHeight, camYaw, false);
 
-        // 4b) Pinned frameless, borderless, cornerless live YouTube Shorts HUD
+        // 4b) Pinned frameless, borderless, cornerless live 9:16 YouTube Shorts HUD
         if (config.shortsHudPinned && !(mc.gui.screen() instanceof gg.kritic.client.gui.KriticDoomscrollScreen)) {
-            int sw = Math.max(120, Math.min(screenWidth, config.shortsW));
-            int sh = Math.max(180, Math.min(screenHeight, config.shortsH));
+            int[] fitted = gg.kritic.client.shorts.KriticShortsBrowser.fit9x16(config.shortsH, 160, screenWidth, screenHeight);
+            int sw = fitted[0];
+            int sh = fitted[1];
             int sx = Math.round(config.shortsX * Math.max(1, screenWidth - sw));
             int sy = Math.round(config.shortsY * Math.max(1, screenHeight - sh));
             sx = Math.max(0, Math.min(Math.max(0, screenWidth - sw), sx));

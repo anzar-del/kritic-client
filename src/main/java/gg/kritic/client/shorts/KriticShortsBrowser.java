@@ -20,37 +20,88 @@ import java.util.concurrent.CompletableFuture;
 
 /**
  * Embedded Chromium manager backed by MCEF Modern for Minecraft 26.2.
- * Renders real YouTube Shorts directly into Minecraft's GPU pipeline with zero
- * borders, zero corners, zero external browser windows, and direct Wi-Fi playback.
+ * Renders real YouTube Shorts strictly locked to crisp 9:16 portrait resolution
+ * directly into Minecraft's GPU pipeline with zero borders, zero corners,
+ * zero distortion, and direct Wi-Fi playback.
  */
 public final class KriticShortsBrowser {
     public static final String DEFAULT_SHORTS_URL = "https://www.youtube.com/shorts/MP4If5K359A";
     public static final String INFINITE_SHORTS_URL = "https://www.youtube.com/shorts";
 
+    // Always render Chromium at a true 9:16 portrait resolution so YouTube Shorts
+    // never drops into wide/cropped desktop sizing regardless of Minecraft GUI Scale.
+    public static final int BASE_CEF_W = 360;
+    public static final int BASE_CEF_H = 640;
+    public static final int HD_CEF_W = 450;
+    public static final int HD_CEF_H = 800;
+
     private static final String CLEAN_VIEW_JS =
             "(function(){"
-                    + "if(document.getElementById('kritic-clean-shorts'))return;"
-                    + "var s=document.createElement('style');"
-                    + "s.id='kritic-clean-shorts';"
-                    + "s.textContent='"
-                    + "::-webkit-scrollbar{display:none!important;width:0!important;height:0!important;}"
-                    + "html,body{overflow-x:hidden!important;background:#000!important;}"
-                    + "ytd-masthead,#masthead-container,tp-yt-app-drawer,#guide,ytd-mini-guide-renderer,"
-                    + "#header-container,#chips-wrapper,#dismissible>#details{display:none!important;}"
-                    + "#page-manager,ytd-page-manager{margin-top:0!important;margin-left:0!important;}"
-                    + "ytd-shorts{padding:0!important;margin:0!important;}"
-                    + "';"
-                    + "(document.head||document.documentElement).appendChild(s);"
+                    + "var sid='kritic-clean-shorts-v2';"
+                    + "var s=document.getElementById(sid);"
+                    + "if(!s){"
+                    + "  s=document.createElement('style');"
+                    + "  s.id=sid;"
+                    + "  (document.head||document.documentElement).appendChild(s);"
+                    + "}"
+                    + "var css="
+                    + "  '::-webkit-scrollbar{display:none!important;width:0!important;height:0!important;}'"
+                    + "  +'html,body{margin:0!important;padding:0!important;width:100vw!important;height:100vh!important;overflow:hidden!important;background:#000!important;}'"
+                    + "  +'ytd-masthead,#masthead-container,tp-yt-app-drawer,#guide,ytd-mini-guide-renderer,#header-container,#chips-wrapper,#scrim,ytd-consent-bump-v2-lightbox{display:none!important;}'"
+                    + "  +'ytd-app,#content,#page-manager,ytd-page-manager,ytd-shorts{margin:0!important;padding:0!important;width:100vw!important;height:100vh!important;max-width:100vw!important;min-width:0!important;background:#000!important;}'"
+                    + "  +'#shorts-container{width:100vw!important;height:100vh!important;padding:0!important;margin:0!important;overflow-y:auto!important;overflow-x:hidden!important;scroll-snap-type:y mandatory!important;background:#000!important;}'"
+                    + "  +'#shorts-inner-container{width:100vw!important;margin:0!important;padding:0!important;}'"
+                    + "  +'ytd-reel-video-renderer,.reel-video-in-sequence,.reel-video-in-sequence-new{width:100vw!important;height:100vh!important;min-height:100vh!important;max-height:100vh!important;margin:0!important;padding:0!important;scroll-snap-align:start!important;display:flex!important;align-items:center!important;justify-content:center!important;background:#000!important;}'"
+                    + "  +'#player-container,.player-wrapper,#player-container-outer,#player-container-inner,#player,#shorts-player,.html5-video-player,.html5-video-container{position:relative!important;width:100vw!important;height:100vh!important;max-width:100vw!important;max-height:100vh!important;min-width:0!important;min-height:0!important;margin:0!important;padding:0!important;left:0!important;top:0!important;border-radius:0!important;box-shadow:none!important;background:#000!important;}'"
+                    + "  +'video.html5-main-video,video.video-stream{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;min-width:0!important;min-height:0!important;left:0!important;top:0!important;margin:0!important;transform:none!important;object-fit:contain!important;background:#000!important;}'"
+                    + "  +'.ytp-chrome-top,.ytp-gradient-top,.ytp-watermark{display:none!important;}'"
+                    + "  +'ytd-reel-player-overlay-renderer #actions{right:6px!important;bottom:14px!important;transform:scale(0.85)!important;transform-origin:bottom right!important;}'"
+                    + "  +'ytd-reel-player-overlay-renderer #overlay{padding:0 54px 14px 10px!important;}'"
+                    + "  +'.navigation-container.ytd-shorts{display:none!important;}';"
+                    + "if(s.textContent!==css)s.textContent=css;"
+                    + "var vids=document.querySelectorAll('video');"
+                    + "for(var i=0;i<vids.length;i++){"
+                    + "  var v=vids[i];"
+                    + "  v.style.setProperty('width','100%','important');"
+                    + "  v.style.setProperty('height','100%','important');"
+                    + "  v.style.setProperty('left','0px','important');"
+                    + "  v.style.setProperty('top','0px','important');"
+                    + "  v.style.setProperty('object-fit','contain','important');"
+                    + "  v.style.setProperty('transform','none','important');"
+                    + "}"
                     + "})();";
 
     private static MCEFBrowser browser;
-    private static int lastW = 0;
-    private static int lastH = 0;
+    private static int cefW = BASE_CEF_W;
+    private static int cefH = BASE_CEF_H;
     private static String lastUrl = DEFAULT_SHORTS_URL;
     private static long lastCssInjectMs = 0L;
     private static boolean initRequested = false;
 
     private KriticShortsBrowser() {}
+
+    /**
+     * Clamps any requested box strictly to exact 9:16 portrait aspect ratio
+     * that fits completely inside (maxW x maxH).
+     */
+    public static int[] fit9x16(int targetH, int minH, int maxW, int maxH) {
+        int safeMaxH = Math.max(96, maxH);
+        int safeMaxW = Math.max(54, maxW);
+        int maxHFromWidth = Math.max(96, Math.round(safeMaxW * 16f / 9f));
+        int effMaxH = Math.min(safeMaxH, maxHFromWidth);
+        int effMinH = Math.min(minH, effMaxH);
+        int h = Math.max(effMinH, Math.min(effMaxH, targetH));
+        int w = Math.max(54, Math.round(h * 9f / 16f));
+        if (w > safeMaxW) {
+            w = safeMaxW;
+            h = Math.max(96, Math.round(w * 16f / 9f));
+        }
+        return new int[]{w, h};
+    }
+
+    private static int[] chooseCefSize(int drawW) {
+        return drawW >= 260 ? new int[]{HD_CEF_W, HD_CEF_H} : new int[]{BASE_CEF_W, BASE_CEF_H};
+    }
 
     public static boolean isReady() {
         return browser != null;
@@ -102,9 +153,8 @@ public final class KriticShortsBrowser {
         }
     }
 
-    public static void ensureStarted(int width, int height) {
-        int safeW = Math.max(120, width);
-        int safeH = Math.max(180, height);
+    public static void ensureStarted(int drawW, int drawH) {
+        int[] target = chooseCefSize(drawW);
         try {
             initRequested = true;
             CompletableFuture<MCEFApi> future = MCEFApi.getInstanceFuture();
@@ -113,25 +163,27 @@ public final class KriticShortsBrowser {
             }
             if (browser == null) {
                 browser = future.join().createBrowser(lastUrl, false);
-                browser.resize(safeW, safeH);
+                cefW = target[0];
+                cefH = target[1];
+                browser.resize(cefW, cefH);
                 browser.setFocus(true);
-                lastW = safeW;
-                lastH = safeH;
-            } else if (safeW != lastW || safeH != lastH) {
-                resize(safeW, safeH);
+            } else if (target[0] != cefW || target[1] != cefH) {
+                cefW = target[0];
+                cefH = target[1];
+                browser.resize(cefW, cefH);
             }
         } catch (Throwable ignored) {
         }
     }
 
-    public static void resize(int width, int height) {
-        int safeW = Math.max(120, width);
-        int safeH = Math.max(180, height);
-        if (browser != null && (safeW != lastW || safeH != lastH)) {
+    public static void syncResolution(int drawW) {
+        if (browser == null) return;
+        int[] target = chooseCefSize(drawW);
+        if (target[0] != cefW || target[1] != cefH) {
             try {
-                browser.resize(safeW, safeH);
-                lastW = safeW;
-                lastH = safeH;
+                cefW = target[0];
+                cefH = target[1];
+                browser.resize(cefW, cefH);
             } catch (Throwable ignored) {
             }
         }
@@ -149,6 +201,7 @@ public final class KriticShortsBrowser {
     public static void loadUrl(String url) {
         if (url == null || url.isBlank()) return;
         lastUrl = url;
+        lastCssInjectMs = 0L;
         if (browser != null) {
             try {
                 CefBrowser cef = browser.getCefBrowser();
@@ -161,23 +214,12 @@ public final class KriticShortsBrowser {
     }
 
     public static void reload() {
+        lastCssInjectMs = 0L;
         if (browser != null) {
             try {
                 CefBrowser cef = browser.getCefBrowser();
                 if (cef != null) {
                     cef.reload();
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-    }
-
-    public static void goBack() {
-        if (browser != null) {
-            try {
-                CefBrowser cef = browser.getCefBrowser();
-                if (cef != null) {
-                    cef.goBack();
                 }
             } catch (Throwable ignored) {
             }
@@ -190,7 +232,7 @@ public final class KriticShortsBrowser {
                 CefBrowser cef = browser.getCefBrowser();
                 if (cef != null) {
                     cef.executeJavaScript(
-                            "(function(){var b=document.querySelector('#navigation-button-down button, button[aria-label=\"Next video\"]');if(b){b.click();}else{window.scrollBy({top:window.innerHeight,behavior:'smooth'});}})();",
+                            "(function(){var b=document.querySelector('#navigation-button-down button, button[aria-label=\"Next video\"]');if(b){b.click();}else{var c=document.getElementById('shorts-container')||window;c.scrollBy({top:window.innerHeight,behavior:'smooth'});}})();",
                             "https://www.youtube.com/shorts",
                             0
                     );
@@ -206,7 +248,7 @@ public final class KriticShortsBrowser {
                 CefBrowser cef = browser.getCefBrowser();
                 if (cef != null) {
                     cef.executeJavaScript(
-                            "(function(){var b=document.querySelector('#navigation-button-up button, button[aria-label=\"Previous video\"]');if(b){b.click();}else{window.scrollBy({top:-window.innerHeight,behavior:'smooth'});}})();",
+                            "(function(){var b=document.querySelector('#navigation-button-up button, button[aria-label=\"Previous video\"]');if(b){b.click();}else{var c=document.getElementById('shorts-container')||window;c.scrollBy({top:-window.innerHeight,behavior:'smooth'});}})();",
                             "https://www.youtube.com/shorts",
                             0
                     );
@@ -217,14 +259,14 @@ public final class KriticShortsBrowser {
     }
 
     /**
-     * Draws ONLY the raw frameless browser video texture edge-to-edge into Minecraft's window.
-     * Zero borders, zero corners, zero chrome.
+     * Draws ONLY the raw frameless 9:16 browser video texture edge-to-edge into
+     * Minecraft's window. Zero borders, zero corners, zero distortion.
      */
     public static boolean renderTexture(GuiGraphicsExtractor guiGraphics, int x, int y, int width, int height) {
         if (browser == null) return false;
         try {
             long now = System.currentTimeMillis();
-            if (now - lastCssInjectMs > 2500L) {
+            if (now - lastCssInjectMs > 1200L) {
                 lastCssInjectMs = now;
                 CefBrowser cef = browser.getCefBrowser();
                 if (cef != null) {
@@ -265,12 +307,20 @@ public final class KriticShortsBrowser {
         }
     }
 
-    public static void mouseClicked(MouseButtonEvent event, boolean doubled, int offsetX, int offsetY) {
+    private static int toCefX(double screenX, int offsetX, int drawW) {
+        return (int) Math.round(((screenX - offsetX) * cefW) / Math.max(1, drawW));
+    }
+
+    private static int toCefY(double screenY, int offsetY, int drawH) {
+        return (int) Math.round(((screenY - offsetY) * cefH) / Math.max(1, drawH));
+    }
+
+    public static void mouseClicked(MouseButtonEvent event, boolean doubled, int offsetX, int offsetY, int drawW, int drawH) {
         if (browser != null) {
             try {
                 MouseButtonEvent local = new MouseButtonEvent(
-                        event.x() - offsetX,
-                        event.y() - offsetY,
+                        toCefX(event.x(), offsetX, drawW),
+                        toCefY(event.y(), offsetY, drawH),
                         event.buttonInfo()
                 );
                 browser.onMouseClicked(local, doubled);
@@ -279,12 +329,12 @@ public final class KriticShortsBrowser {
         }
     }
 
-    public static void mouseReleased(MouseButtonEvent event, int offsetX, int offsetY) {
+    public static void mouseReleased(MouseButtonEvent event, int offsetX, int offsetY, int drawW, int drawH) {
         if (browser != null) {
             try {
                 MouseButtonEvent local = new MouseButtonEvent(
-                        event.x() - offsetX,
-                        event.y() - offsetY,
+                        toCefX(event.x(), offsetX, drawW),
+                        toCefY(event.y(), offsetY, drawH),
                         event.buttonInfo()
                 );
                 browser.onMouseReleased(local);
@@ -293,19 +343,19 @@ public final class KriticShortsBrowser {
         }
     }
 
-    public static void mouseMoved(double x, double y, int offsetX, int offsetY) {
+    public static void mouseMoved(double x, double y, int offsetX, int offsetY, int drawW, int drawH) {
         if (browser != null) {
             try {
-                browser.onMouseMoved((int) (x - offsetX), (int) (y - offsetY));
+                browser.onMouseMoved(toCefX(x, offsetX, drawW), toCefY(y, offsetY, drawH));
             } catch (Throwable ignored) {
             }
         }
     }
 
-    public static void mouseScrolled(double x, double y, double verticalAmount, int offsetX, int offsetY) {
+    public static void mouseScrolled(double x, double y, double verticalAmount, int offsetX, int offsetY, int drawW, int drawH) {
         if (browser != null) {
             try {
-                browser.onMouseScrolled((int) (x - offsetX), (int) (y - offsetY), verticalAmount);
+                browser.onMouseScrolled(toCefX(x, offsetX, drawW), toCefY(y, offsetY, drawH), verticalAmount);
             } catch (Throwable ignored) {
             }
         }
@@ -345,8 +395,8 @@ public final class KriticShortsBrowser {
             } catch (Throwable ignored) {
             }
             browser = null;
-            lastW = 0;
-            lastH = 0;
+            cefW = BASE_CEF_W;
+            cefH = BASE_CEF_H;
         }
     }
 }
